@@ -1,0 +1,54 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: build, test and check all four targets
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: npm
+
+      # The port reads a read-only checkout of the public source pack.
+      # It is not vendored here, so CI clones it the same way a user does.
+      - name: Clone source pack
+        run: git clone --depth 1 --branch main https://github.com/ils15/pantheon-opencode .sources/pantheon-opencode
+
+      - name: Install
+        run: npm ci
+
+      # Build must precede every assert: dist/ is generated, never versioned.
+      - name: Build all four targets
+        run: |
+          npm run port
+          npm run port:cline
+          npm run port:codex
+          npm run port:zcode
+
+      - name: Test suite
+        run: node --test tests/*.test.mjs
+
+      - name: Drift check (claude, cline, codex, zcode)
+        run: |
+          npm run check
+          npm run check:cline
+          npm run check:codex
+          npm run check:zcode
+
+      - name: Guard self-tests
+        run: |
+          npm run guard:selftest
+          npm run guard:selftest:codex
+          npm run guard:selftest:zcode

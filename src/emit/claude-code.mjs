@@ -13,16 +13,18 @@ import { parseDocument } from '../parse/frontmatter.mjs';
 import { parseAgentDocument } from '../parse/agent.mjs';
 import { readCommands, readInstructions } from '../parse/commands.mjs';
 import { readSkills } from '../parse/skills.mjs';
+import { selectAgentIds } from '../ir/build.mjs';
 import {
   CAPABILITY_TO_CLAUDE_TOKENS,
   CLAUDE_TOOL_ALLOWLIST,
-  MCP_DIR_PLACEHOLDER,
-  MCP_SERVERS,
   PLUGIN_TOKEN_TO_CLAUDE_TOKEN,
 } from '../vocab/tables.mjs';
 import { rewriteBody } from './rewrite.mjs';
 import { serializeFrontmatter } from './frontmatter-writer.mjs';
 import { renderReport } from './report.mjs';
+import { enforcementFor, guardFiles } from './guard.mjs';
+import { renderMcpJson } from './mcp-json.mjs';
+import { mcpBundleFiles } from './mcp.mjs';
 
 /**
  * @typedef {Object} AgentReport
@@ -35,6 +37,7 @@ import { renderReport } from './report.mjs';
  * @property {string[]} unknownKeys
  * @property {import('../ir/types.mjs').VocabHit[]} rewrites
  * @property {import('../ir/types.mjs').VocabHit[]} mentions
+ * @property {{status: string, scope: string, dependsOn: string|null}} enforcement
  */
 
 /**
@@ -68,9 +71,10 @@ export function toolsForCapabilities(capabilities) {
 
 /**
  * @param {string} sourceDir absolute path to the pantheon-opencode checkout
+ * @param {{agents?: string[]}} [options] optional agent-id subset (`--agents`)
  * @returns {{files: Map<string, string>, report: PortReport}}
  */
-export function buildClaudeCode(sourceDir) {
+export function buildClaudeCode(sourceDir, options = {}) {
   const agentsDir = path.join(sourceDir, 'src', 'agents');
   if (!fs.existsSync(agentsDir)) {
     throw new Error(`source is not a pantheon-opencode checkout: ${agentsDir} missing`);
@@ -87,14 +91,14 @@ export function buildClaudeCode(sourceDir) {
     instructions: [],
   };
 
-  const agentFiles = fs
+  const allIds = fs
     .readdirSync(agentsDir)
     .filter((file) => file.endsWith('.md'))
+    .map((file) => file.replace(/\.md$/, ''))
     .sort();
 
-  for (const file of agentFiles) {
-    const full = path.join(agentsDir, file);
-    const id = file.replace(/\.md$/, '');
+  for (const id of selectAgentIds(allIds, options.agents)) {
+    const full = path.join(agentsDir, `${id}.md`);
     const doc = parseDocument(fs.readFileSync(full, 'utf8'), full);
     const { ir, notes } = parseAgentDocument(doc, id);
 
@@ -113,7 +117,9 @@ export function buildClaudeCode(sourceDir) {
     const sourceMode = doc.data.mode === undefined || doc.data.mode === null ? 'absent' : String(doc.data.mode);
     if (sourceMode !== ir.mode) {
       degradations.push(
-        `mode \`${sourceMode}\` normalised to \`${ir.mode}\` (Claude Code has no dual-mode agents)`,
+        ir.mode === 'primary'
+          ? `mode \`${sourceMode}\` → \`primary\`: this prompt is the session orchestrator (Claude Code has no \`mode\` field)`
+          : `mode \`${sourceMode}\` → \`subagent\`: \`.claude/agents/\` entries are always delegated; only a source \`primary\` becomes the session prompt`,
       );
     }
     if (ir.reasoningEffort !== undefined) {
@@ -159,6 +165,7 @@ export function buildClaudeCode(sourceDir) {
       unknownKeys: ir.unknownKeys,
       rewrites,
       mentions,
+      enforcement: enforcementFor(id),
     });
   }
 
@@ -195,7 +202,18 @@ export function buildClaudeCode(sourceDir) {
   report.instructions = instructions.map(({ file, title }) => ({ file, title }));
   files.set('CLAUDE.md', renderClaudeMd(sourceDir, instructions));
 
-  files.set('.mcp.json', renderMcpJson());
+  // The MCP bundle is copied from the source tree; a synthetic source without
+  // `src/mcp/` simply has no bundle to ship (same rule as missing commands/).
+  if (fs.existsSync(path.join(sourceDir, 'src', 'mcp'))) {
+    files.set('.mcp.json', renderMcpJson());
+    for (const [relPath, content] of mcpBundleFiles(sourceDir, files)) {
+      files.set(relPath, content);
+    }
+  }
+
+  for (const [relPath, content] of guardFiles()) {
+    files.set(relPath, content);
+  }
 
   const reportText = renderReport(report);
   files.set('PORTABILITY.md', reportText);
@@ -222,7 +240,9 @@ function renderClaudeMd(sourceDir, instructions) {
     '',
     '- Agent definitions live in `.claude/agents/`, commands in `.claude/commands/`, skills in `.claude/skills/`.',
     '- Delegation is `Agent`; shell access is `Bash`; plugin-only tools are dropped (see `PORTABILITY.md`).',
-    '- MCP servers are declared in `.mcp.json` and resolve through `${PANTHEON_MCP_DIR}`.',
+    '- MCP servers are declared in `.mcp.json` and read their state from `mcp-home/`; run `sh mcp/setup.sh` once to create `mcp/venv` and resolve the bundle path.',
+    '- Only a source `primary` becomes the session prompt; every `.claude/agents/` entry is delegated.',
+    '- Permissions are global and deny-first in `.claude/settings.json`; `.claude/hooks/pantheon-guard.mjs` is per-agent **instrumentation** and fires only with an explicit binding (see its README for what is enforced globally, what is instrumented and what is prose).',
     '',
     '---',
     '',
@@ -232,18 +252,4 @@ function renderClaudeMd(sourceDir, instructions) {
     parts.push(instruction.body.trimEnd(), '');
   }
   return parts.join('\n');
-}
-
-/** @returns {string} */
-function renderMcpJson() {
-  /** @type {Record<string, {type: string, command: string, args: string[]}>} */
-  const servers = {};
-  for (const server of MCP_SERVERS) {
-    servers[server.name] = {
-      type: 'stdio',
-      command: 'python3',
-      args: [`${MCP_DIR_PLACEHOLDER}/${server.file}`],
-    };
-  }
-  return `${JSON.stringify({ mcpServers: servers }, null, 2)}\n`;
 }

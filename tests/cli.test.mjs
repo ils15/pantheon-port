@@ -144,3 +144,141 @@ test('compareTree is byte exact and reports ordering deterministically', () => {
   assert.deepEqual(drift, []);
   assert.deepEqual(extra, []);
 });
+
+test('--check accepts a resolved .mcp.json: the one structural comparison', () => {
+  requireRealSource();
+  const out = tempDir();
+  assert.equal(run(['--source', sourceDir, '--out', out]).exitCode, 0);
+
+  const file = path.join(out, '.mcp.json');
+  const template = fs.readFileSync(file, 'utf8');
+  const resolved = template.replaceAll('${PANTHEON_BUNDLE_ROOT}', out);
+  fs.writeFileSync(file, resolved);
+  assert.notEqual(resolved, template, 'the resolved file differs byte for byte');
+
+  const checked = run(['--source', sourceDir, '--out', out, '--check']);
+  assert.equal(checked.exitCode, 0, checked.stderr);
+  assert.match(checked.stdout, /no drift/);
+});
+
+test('--check fails structurally on a defective .mcp.json, naming the field', () => {
+  requireRealSource();
+  const out = tempDir();
+  assert.equal(run(['--source', sourceDir, '--out', out]).exitCode, 0);
+
+  const file = path.join(out, '.mcp.json');
+  const original = fs.readFileSync(file, 'utf8');
+
+  /** @type {[string, (json: any) => void, RegExp][]} */
+  const cases = [
+    [
+      'forbidden type',
+      (json) => {
+        json.mcpServers['pantheon-memory'].type = 'stdio';
+      },
+      /pantheon-memory\.type is forbidden/,
+    ],
+    [
+      'forbidden cwd',
+      (json) => {
+        json.mcpServers['pantheon-memory'].cwd = '/tmp';
+      },
+      /pantheon-memory\.cwd is forbidden/,
+    ],
+    [
+      'extra server',
+      (json) => {
+        json.mcpServers.phantom = {
+          command: `${out}/mcp/venv/bin/python3`,
+          args: [`${out}/mcp/servers/memory_mcp.py`],
+          env: { PANTHEON_HOME: out, PANTHEON_PROJECT: out },
+        };
+      },
+      /mcpServers\.phantom is an unexpected server/,
+    ],
+    [
+      'missing server',
+      (json) => {
+        delete json.mcpServers['pantheon-resources'];
+      },
+      /mcpServers\.pantheon-resources is missing/,
+    ],
+    [
+      'empty env value',
+      (json) => {
+        json.mcpServers['pantheon-memory'].env.PANTHEON_HOME = '';
+      },
+      /env\.PANTHEON_HOME must be a non-empty string/,
+    ],
+    [
+      'foreign interpreter',
+      (json) => {
+        json.mcpServers['pantheon-memory'].command = '/usr/bin/python3';
+      },
+      /command must end with mcp\/venv\/bin\/python3/,
+    ],
+    [
+      'foreign entry point',
+      (json) => {
+        json.mcpServers['pantheon-memory'].args = [`${out}/mcp/servers/other.py`];
+      },
+      /args\[0\] must end with mcp\/servers\/memory_mcp\.py/,
+    ],
+  ];
+
+  for (const [label, mutate, pattern] of cases) {
+    const parsed = JSON.parse(original);
+    mutate(parsed);
+    fs.writeFileSync(file, JSON.stringify(parsed, null, 2));
+
+    const checked = run(['--source', sourceDir, '--out', out, '--check']);
+    assert.equal(checked.exitCode, 1, `${label}: exits 1`);
+    assert.match(checked.stderr, /differs: \.mcp\.json \(structural:/, `${label}: structural drift label`);
+    assert.match(checked.stderr, pattern, `${label}: names the failing field`);
+  }
+
+  fs.writeFileSync(file, '{ not json\n');
+  const broken = run(['--source', sourceDir, '--out', out, '--check']);
+  assert.equal(broken.exitCode, 1);
+  assert.match(broken.stderr, /differs: \.mcp\.json \(structural: not valid JSON/);
+
+  fs.rmSync(file);
+  const missing = run(['--source', sourceDir, '--out', out, '--check']);
+  assert.equal(missing.exitCode, 1);
+  assert.match(missing.stderr, /missing: \.mcp\.json/);
+
+  fs.writeFileSync(file, original);
+  assert.equal(run(['--source', sourceDir, '--out', out, '--check']).exitCode, 0);
+});
+
+test('--agents narrows the Claude Code bundle and its catalogue mirror', () => {
+  requireRealSource();
+  const out = tempDir();
+
+  const result = run(['--source', sourceDir, '--out', out, '--agents', 'apollo']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(listFiles(path.join(out, '.claude/agents')), ['apollo.md']);
+  assert.deepEqual(listFiles(path.join(out, 'mcp-home/agents')), ['apollo.md']);
+
+  const checked = run(['--source', sourceDir, '--out', out, '--agents', 'apollo', '--check']);
+  assert.equal(checked.exitCode, 0, checked.stderr);
+});
+
+test('--target and --agents reject bad input before touching the filesystem', () => {
+  const badTarget = run(['--source', '.', '--target', 'nope']);
+  assert.equal(badTarget.exitCode, 2);
+  assert.match(badTarget.stderr, /unknown target "nope" \(expected claude or cline or codex or zcode\)/);
+
+  const emptyAgents = run(['--source', '.', '--agents', ' , ']);
+  assert.equal(emptyAgents.exitCode, 2);
+  assert.match(emptyAgents.stderr, /--agents requires at least one agent id/);
+
+  const missingValue = run(['--source', '.', '--agents']);
+  assert.equal(missingValue.exitCode, 2);
+  assert.match(missingValue.stderr, /--agents requires a value/);
+
+  const help = run(['--help']);
+  assert.match(help.stdout, /--target claude\|cline/);
+  assert.match(help.stdout, /--agents <a,b,c>/);
+  assert.match(help.stdout, /structurally/);
+});

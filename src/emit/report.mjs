@@ -8,7 +8,14 @@
  * @module emit/report
  */
 
-import { FORBIDDEN_TOKENS } from '../vocab/tables.mjs';
+import {
+  FORBIDDEN_TOKENS,
+  GLOBAL_ENFORCEMENT,
+  GUARD_DENY_RULES,
+  MCP_EXCLUDED_SERVERS,
+  MCP_SERVERS,
+  MCP_SUPPORT_FILES,
+} from '../vocab/tables.mjs';
 
 /**
  * Render a token as an inline code span, widening the fence when the token
@@ -43,6 +50,13 @@ export function renderReport(report) {
   push('feature, so it is reported here instead of being silently dropped.');
   push();
 
+  push('## Garantias e não-garantias');
+  push();
+  push('1. A política global de tools e caminhos é aplicada pelo host quando o host a suporta.');
+  push('2. Restrição por especialista é **convenção de prompt**: nenhum alvo expõe a identidade do agente na chamada de ferramenta, então não há como aplicá-la tecnicamente.');
+  push('3. Gates de aprovação humana são processo de trabalho, não permissão de ferramenta — o port não os impõe.');
+  push();
+
   const rewriteCount = [...report.agents, ...report.commands].reduce((sum, a) => sum + a.rewrites.length, 0);
   const mentionCount = [...report.agents, ...report.commands].reduce((sum, a) => sum + a.mentions.length, 0);
 
@@ -54,7 +68,9 @@ export function renderReport(report) {
   push(`| Commands (\`.claude/commands/\`) | ${report.commands.length} |`);
   push(`| Skills (\`.claude/skills/\`) | ${report.skills.length} |`);
   push(`| Instructions (\`CLAUDE.md\`) | ${report.instructions.length} |`);
-  push(`| MCP servers (\`.mcp.json\`) | ${5} |`);
+  push(`| MCP servers (\`.mcp.json\`) | ${MCP_SERVERS.length} |`);
+  push(`| MCP bundle + catalogue mirror (\`mcp/\`, \`mcp-home/\`) | 1 bootstrap, ${MCP_SUPPORT_FILES.length + MCP_SERVERS.length} server files, ${report.agents.length} agents, ${report.skills.length} skills |`);
+  push(`| Guard artefacts (\`.claude/settings.json\`, \`.claude/hooks/\`) | 3 |`);
   push(`| Body rewrites applied | ${rewriteCount} |`);
   push(`| Prose mentions left for the reader | ${mentionCount} |`);
   push();
@@ -156,16 +172,108 @@ export function renderReport(report) {
   }
   push();
 
-  push('## MCP servers');
+  push('## d) Per-agent rule status');
   push();
-  push('Only the declarations are portable, not the Python processes. `.mcp.json`');
-  push('uses the `${PANTHEON_MCP_DIR}` placeholder because a relative path cannot');
-  push('resolve a server entrypoint; export it to the directory that ships the MCP');
-  push('scripts before starting Claude Code:');
+  push('Claude Code agent frontmatter cannot scope permissions, and no tool call');
+  push('carries the identity of the agent that made it: `agent_type` has never been');
+  push('observed in the payload of a real session. A rule scoped to one specialist');
+  push('therefore cannot be enforced by this target — it is a prompt convention. The');
+  push('statuses use the closed vocabulary in `src/vocab/tables.mjs`:');
+  push();
+  push('- `enforced-global` — the host applies the rule without knowing the agent.');
+  push('  Claimed only where a global policy artefact is emitted.');
+  push('- `instrumented` — a hook is emitted and discriminates the agent only with an');
+  push('  explicit binding. With none it fails open; instrumentation is not');
+  push('  enforcement.');
+  push('- `prose-only` — the rule lives in the agent body only.');
+  push('- `allowlist-only` — the `tools:` list is the only restriction, with no path or');
+  push('  command scope.');
+  push();
+  push('| Agent | Status | Scope | Binding |');
+  push('|---|---|---|---|');
+  for (const agent of report.agents) {
+    const binding =
+      agent.enforcement.binding === 'agent_type'
+        ? '`agent_type` in the hook payload (never observed in a real session); absent → `prose-only`'
+        : '—';
+    push(`| ${agent.id} | \`${agent.enforcement.status}\` | ${agent.enforcement.scope} | ${binding} |`);
+  }
+  push();
+  push('The four `instrumented` rows fire only when the payload binds the agent. The');
+  push('guard self-test verifies the matrix against synthetic payloads, not the payload');
+  push('itself, and with no binding the hook allows the call and says so on stderr — at');
+  push('that point those four agents are **`prose-only`**, and this table must be read');
+  push('that way. `.claude/hooks/README.md` documents the one-session check that');
+  push('settles it.');
+  push();
+  push('The only `enforced-global` claim in this bundle is the deny list emitted in');
+  push(`\`${GLOBAL_ENFORCEMENT.artifact}\`; it applies to every agent and needs no agent`);
+  push('identity:');
+  push();
+  push(GUARD_DENY_RULES.map((rule) => `- \`${rule}\``).join('\n'));
+  push();
+  push('There is deliberately no `Bash(git push:*)` deny rule: `iris` exists to push,');
+  push('and human approval is a process control, not a tool permission.');
+  push();
+
+  push('## e) MCP servers');
+  push();
+  push('The bundle ships the two servers whose behaviour is fully local, plus the');
+  push('support modules they import. Nothing is transliterated: the Python files are');
+  push('copied byte for byte from `src/mcp/` of the source checkout.');
+  push();
+  push('| Server | Status | Reason |');
+  push('|---|---|---|');
+  push('| `pantheon-memory` | included | 9 stdio tools over local SQLite FTS5; needs only `PANTHEON_HOME` |');
+  push('| `pantheon-resources` | included | 10 `pantheon://` resources, no tools; reads the mirrored catalogue |');
+  for (const server of MCP_EXCLUDED_SERVERS) {
+    push(`| \`${server.name}\` | excluded | ${server.reason} |`);
+  }
+  push();
+  push('### What the bundle contains');
+  push();
+  push('- `mcp/servers/` — the two entry points plus their local imports:');
+  push('  `_pantheon_paths.py`, `mcp_codemap_module.py`, `eval_store.py`, and');
+  push('  `requirements-mcp.txt` (a verbatim copy of the source pins, kept for audit).');
+  push('- `mcp/requirements.txt` — generated: the packages the bundle installs,');
+  push('  at the exact source pins. `httpx` (vision only) is dropped; `mcp` and');
+  push('  `pydantic-settings` stay pinned on purpose even though `fastmcp` installs');
+  push('  both transitively, so a fresh install resolves the same versions.');
+  push('- `mcp-home/agents/`, `mcp-home/skills/` — a mirror of the **generated**');
+  push('  catalogue, not of the source checkout: the resources must describe what is');
+  push('  installed. `mcp_resources.py` reads only `name` and `description` through');
+  push('  `yaml.safe_load`, which the generated frontmatter satisfies.');
+  push('- `mcp-home/routing.yml` — copied from `src/routing.yml` of the source.');
+  push('- `mcp/setup.sh` — POSIX `sh`, resolves the bundle root from its own path.');
+  push();
+  push('The launcher does not inject `PANTHEON_HOME` or `PANTHEON_PROJECT`, so');
+  push('`.mcp.json` sets both explicitly. The file is written as a template: every');
+  push('server entry starts with `${PANTHEON_BUNDLE_ROOT}` unresolved.');
+  push();
+  push('`--check` compares `.mcp.json` **structurally, not byte for byte** — the one');
+  push('exception to the byte-exact rule. `mcp/setup.sh` rewrites the file with the');
+  push('absolute bundle path, so a byte comparison would report drift on every run');
+  push('after the first. The structural check requires exactly `pantheon-memory` and');
+  push('`pantheon-resources`, each with `command` ending in `mcp/venv/bin/python3`,');
+  push('`args[0]` ending in `mcp/servers/<file>.py`, and non-empty `PANTHEON_HOME`');
+  push('and `PANTHEON_PROJECT`; any root is accepted, and `type`, `cwd`, unknown');
+  push('server keys and extra servers are rejected with the field that failed.');
+  push('Every other file stays byte-compared.');
+  push();
+  push('### Requirements and the one manual step');
+  push();
+  push('The servers need **Python 3.11+**. They are not rewritten for the target and');
+  push('not transpiled, so the venv is the only install friction:');
   push();
   push('```sh');
-  push('export PANTHEON_MCP_DIR=/path/to/pantheon-opencode/src/mcp');
+  push('sh mcp/setup.sh           # create mcp/venv, install pins, resolve .mcp.json');
+  push('sh mcp/setup.sh --print   # print the resolved JSON, run nothing');
   push('```');
+  push();
+  push('`setup.sh` must run once per extracted bundle, by hand: `--check` never');
+  push('executes shell. After it runs, `.mcp.json` holds absolute paths;');
+  push('`--check` still passes because that file is validated structurally, and it');
+  push('fails again the moment an expected server, entry point or env key changes.');
   push();
 
   push('## Quality gate');

@@ -20,18 +20,26 @@ export function parseCommandDocument(doc, id) {
   const data = doc.data;
   const notes = [];
   const agent = typeof data.agent === 'string' ? data.agent : '';
+  const rawHint = data['argument-hint'];
+  const argumentHint = typeof rawHint === 'string' ? rawHint : null;
 
   if (data.agent !== undefined && data.agent !== null && agent === '') {
     throw new Error(`${id}: command \`agent\` must be a string`);
   }
+  if (rawHint !== undefined && rawHint !== null && argumentHint === null) {
+    throw new Error(`${id}: command \`argument-hint\` must be a string`);
+  }
 
-  const unknownKeys = Object.keys(data).filter((key) => key !== 'description' && key !== 'agent');
+  const unknownKeys = Object.keys(data).filter(
+    (key) => key !== 'description' && key !== 'agent' && key !== 'argument-hint',
+  );
 
   return {
     ir: {
       id,
       description: typeof data.description === 'string' ? data.description : '',
       agent,
+      argumentHint,
       body: doc.body,
       bodyStartLine: doc.bodyStartLine,
       unknownKeys,

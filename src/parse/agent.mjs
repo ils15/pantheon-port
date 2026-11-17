@@ -159,16 +159,21 @@ function readSkills(skills) {
 }
 
 /**
- * Normalise `mode`. `all` = usable as both, so it counts as primary; a missing
- * mode is the conservative delegate-only reading.
+ * Normalise `mode` for a target that has exactly one session prompt and
+ * delegates everything else.
+ *
+ * Only a source `primary` maps to `primary` (it is the prompt the session
+ * starts from). `all`, `subagent` and an absent mode all map to `subagent`:
+ * `.claude/agents/` entries are reached through the `Agent` tool, so a dual-mode
+ * source agent does not get to be a top-level prompt as well.
  *
  * @param {unknown} value
  * @returns {import('../ir/types.mjs').AgentMode}
  */
 export function normalizeMode(value) {
   if (value === undefined || value === null) return 'subagent';
-  if (value === 'primary' || value === 'all') return 'primary';
-  if (value === 'subagent') return 'subagent';
+  if (value === 'primary') return 'primary';
+  if (value === 'all' || value === 'subagent') return 'subagent';
   throw new Error(`unknown mode ${JSON.stringify(value)} (expected primary, all, subagent or absent)`);
 }
 

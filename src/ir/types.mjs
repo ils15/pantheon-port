@@ -8,9 +8,11 @@
 
 /**
  * @typedef {'primary' | 'subagent'} AgentMode
- *   `primary` = usable as a top-level agent, `subagent` = delegate-only.
- *   OpenCode `all` normalises to `primary` (it includes top-level use) and to
- *   `subagent` only when the source says `subagent` or omits `mode`.
+ *   `primary` = the prompt a session can start from; `subagent` = delegate-only.
+ *   Only a source `mode: primary` maps to `primary`. OpenCode `all` — usable as
+ *   both there — maps to `subagent`, because the target reaches every
+ *   `.claude/agents/` entry through delegation. A `mode` value never reaches the
+ *   emitted frontmatter; it lives in the IR and in `PORTABILITY.md`.
  */
 
 /**
@@ -46,6 +48,8 @@
  * @property {string} id
  * @property {string} description
  * @property {string} agent       target agent id from the `agent:` key
+ * @property {string|null} argumentHint  `argument-hint:` value, `null` when the
+ *   source declares none — emitted only where it exists, never invented
  * @property {string} body
  * @property {number} bodyStartLine
  * @property {string[]} unknownKeys

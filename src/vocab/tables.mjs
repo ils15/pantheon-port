@@ -87,21 +87,242 @@ export const PLUGIN_TOKEN_TO_CLAUDE_TOKEN = Object.freeze({
 });
 
 /**
- * MCP servers that are declarative-only (no process port). `file` is relative
- * to the Pantheon MCP directory placeholder.
+ * MCP servers shipped in the bundle. `file` is relative to `mcp/servers/`;
+ * `entry` is the script name used in `.mcp.json` args.
  *
  * @type {readonly {name: string, file: string}[]}
  */
 export const MCP_SERVERS = Object.freeze([
-  Object.freeze({ name: 'pantheon-code-mode', file: 'code_mode.py' }),
   Object.freeze({ name: 'pantheon-memory', file: 'memory_mcp.py' }),
-  Object.freeze({ name: 'pantheon-persistence', file: 'mcp_persistence.py' }),
   Object.freeze({ name: 'pantheon-resources', file: 'mcp_resources.py' }),
-  Object.freeze({ name: 'pantheon-vision', file: 'pantheon_vision.py' }),
 ]);
 
-/** Placeholder used for MCP script paths in `.mcp.json` (relative paths do not work). */
-export const MCP_DIR_PLACEHOLDER = '${PANTHEON_MCP_DIR}';
+/**
+ * Source modules imported by the two shipped servers. Copied verbatim from the
+ * source `src/mcp/` directory; no other Python file is bundled.
+ *
+ * @type {readonly string[]}
+ */
+export const MCP_SUPPORT_FILES = Object.freeze([
+  '_pantheon_paths.py',
+  'mcp_codemap_module.py',
+  'eval_store.py',
+  'requirements-mcp.txt',
+]);
+
+/**
+ * MCP servers deliberately left out of the bundle, with the real reason. The
+ * report renders this table; nothing here is a guess.
+ *
+ * @type {readonly {name: string, reason: string}[]}
+ */
+export const MCP_EXCLUDED_SERVERS = Object.freeze([
+  Object.freeze({
+    name: 'pantheon-code-mode',
+    reason:
+      'self-service script execution: the approval model has no human gate, so shipping the runner would grant every agent an unreviewed shell',
+  }),
+  Object.freeze({
+    name: 'pantheon-persistence',
+    reason:
+      '`goal_*` tools require the `ai.opencode/sessionID` field and the six-line patch that supplies it was never applied',
+  }),
+  Object.freeze({
+    name: 'pantheon-vision',
+    reason:
+      'depends on a fixed Zen endpoint and on the OpenCode `opencode.db`, neither of which exists in the target',
+  }),
+]);
+
+/**
+ * Placeholder for the bundle root in `.mcp.json`. `mcp/setup.sh` resolves it to
+ * the absolute bundle path; a relative path cannot resolve a server entrypoint.
+ */
+export const MCP_BUNDLE_PLACEHOLDER = '${PANTHEON_BUNDLE_ROOT}';
+
+/** Directory holding the shipped Python servers and their bootstrap. */
+export const MCP_BUNDLE_DIR = 'mcp';
+
+/** Directory the two servers read as `PANTHEON_HOME`. */
+export const MCP_HOME_DIR = 'mcp-home';
+
+/**
+ * Generated requirements file for the bundle: the direct imports of the five
+ * shipped Python files only. Lives next to `setup.sh`; the verbatim source copy
+ * (`servers/requirements-mcp.txt`) stays in the bundle for auditing.
+ */
+export const MCP_REQUIREMENTS_FILE = 'requirements.txt';
+
+/**
+ * Packages `mcp/requirements.txt` pins: third-party modules imported directly by
+ * the shipped servers or their support modules. The `pin` values are copied
+ * unchanged from `src/mcp/requirements-mcp.txt` of the source checkout.
+ *
+ * `explicit: true` marks a pin kept on purpose even though no shipped file
+ * imports the package and another pinned package would supply it transitively.
+ * The pin exists for reproducibility, not because of a direct import, so
+ * `importedBy` stays empty for those entries.
+ *
+ * @type {readonly {name: string, pin: string, importedBy: readonly string[], explicit?: boolean}[]}
+ */
+export const MCP_REQUIREMENTS_PACKAGES = Object.freeze([
+  Object.freeze({
+    name: 'fastmcp',
+    pin: '4.1.2',
+    importedBy: Object.freeze(['memory_mcp.py', 'mcp_resources.py']),
+  }),
+  Object.freeze({
+    name: 'mcp',
+    pin: '2.2.0',
+    importedBy: Object.freeze([]),
+    explicit: true,
+  }),
+  Object.freeze({
+    name: 'pydantic',
+    pin: '2.12.5',
+    importedBy: Object.freeze(['memory_mcp.py']),
+  }),
+  Object.freeze({
+    name: 'pydantic-settings',
+    pin: '2.14.2',
+    importedBy: Object.freeze([]),
+    explicit: true,
+  }),
+  Object.freeze({
+    name: 'pyyaml',
+    pin: '6.0.3',
+    importedBy: Object.freeze(['mcp_resources.py']),
+  }),
+  Object.freeze({
+    name: 'typing_extensions',
+    pin: '4.16.0',
+    importedBy: Object.freeze(['memory_mcp.py']),
+  }),
+]);
+
+/**
+ * Entries of the source pins that the generated file drops, each with the
+ * reason. Nothing is dropped for being merely transitive: a package that
+ * another pin would install is still pinned here explicitly.
+ *
+ * @type {readonly {name: string, pin: string, reason: string}[]}
+ */
+export const MCP_REQUIREMENTS_REMOVED = Object.freeze([
+  Object.freeze({
+    name: 'httpx',
+    pin: '0.28.1',
+    reason: 'imported only by `pantheon_vision.py`, which is not in the bundle',
+  }),
+]);
+
+/**
+ * Global deny rules emitted into `.claude/settings.json`. Deny-first: the lists
+ * before `deny` stay empty so nothing is pre-approved.
+ *
+ * Deliberately minimal. There is no `Bash(git push:*)` rule: `iris` exists to
+ * push, and human approval is a process control, not a tool permission.
+ *
+ * @type {readonly string[]}
+ */
+export const GUARD_DENY_RULES = Object.freeze([
+  'Read(./.env)',
+  'Read(./.env.*)',
+  'Read(**/.env)',
+  'Read(**/.env.*)',
+  'Bash(rm -rf:*)',
+  'Bash(sudo:*)',
+]);
+
+/** Hook event filter: the tools the guard makes decisions about. */
+export const GUARD_MATCHER = 'Bash|Write|Edit|MultiEdit';
+
+/** Emitted path of the guard hook (also the project-relative command path). */
+export const GUARD_HOOK_PATH = '.claude/hooks/pantheon-guard.mjs';
+
+/** Emitted path of the settings file that registers the hook. */
+export const GUARD_SETTINGS_PATH = '.claude/settings.json';
+
+/**
+ * Closed vocabulary for how much of a per-agent rule is real in this bundle.
+ *
+ * - `enforced-global`: the host applies the rule without knowing which agent
+ *   made the call. Claimable only when a global policy artefact is emitted.
+ * - `instrumented`: a hook is emitted and discriminates the agent only when an
+ *   explicit binding is supplied (`PANTHEON_GUARD_AGENT` / `--agent`, or a
+ *   payload `agent_type` the host actually sends). With no effective binding
+ *   the hook fails open and the real status is `prose-only`. Instrumentation is
+ *   never enforcement.
+ * - `prose-only`: the rule exists only in the agent body.
+ * - `allowlist-only`: the `tools:` list of the artefact is the only
+ *   restriction, with no path or command scope.
+ *
+ * No target exposes the identity of the calling agent on a tool call, so a
+ * per-specialist rule cannot be enforced anywhere: it is a prompt convention.
+ *
+ * @type {readonly string[]}
+ */
+export const ENFORCEMENT_STATUSES = Object.freeze([
+  'enforced-global',
+  'instrumented',
+  'prose-only',
+  'allowlist-only',
+]);
+
+/**
+ * The only `enforced-global` claim in the bundle: the deny list of the emitted
+ * settings file is applied by the host to every agent, independently of any
+ * agent identity. If that artefact were not emitted, no global claim would
+ * exist.
+ *
+ * @type {Readonly<{status: 'enforced-global', artifact: string, scope: string}>}
+ */
+export const GLOBAL_ENFORCEMENT = Object.freeze({
+  status: 'enforced-global',
+  artifact: GUARD_SETTINGS_PATH,
+  scope: 'the emitted deny rules apply to every agent, independent of agent identity',
+});
+
+/**
+ * Per-agent rule status reported in `PORTABILITY.md`.
+ *
+ * These four rules exist as emitted hook logic, so they are `instrumented`:
+ * the hook discriminates the agent only when a binding arrives — `agent_type`
+ * in the payload and never observed in a real session, or an explicit
+ * `PANTHEON_GUARD_AGENT`/`--agent` in the Codex adapter. Without one it fails
+ * open and the status is `prose-only`.
+ *
+ * @type {Readonly<Record<string, {status: 'instrumented', scope: string, binding: string}>>}
+ */
+export const AGENT_ENFORCEMENT = Object.freeze({
+  apollo: Object.freeze({
+    status: 'instrumented',
+    scope: '`Write`/`Edit`/`MultiEdit` and `Bash` blocked; reads untouched',
+    binding: 'agent_type',
+  }),
+  gaia: Object.freeze({
+    status: 'instrumented',
+    scope: '`Write`/`Edit`/`MultiEdit` and `Bash` blocked; reads untouched',
+    binding: 'agent_type',
+  }),
+  iris: Object.freeze({
+    status: 'instrumented',
+    scope: '`Bash` allowed only when every shell segment is a `git`/`gh` program',
+    binding: 'agent_type',
+  }),
+  mnemosyne: Object.freeze({
+    status: 'instrumented',
+    scope: '`Write`/`Edit`/`MultiEdit` limited to `.pantheon/memory-bank/` and `.pantheon/deepwork/`',
+    binding: 'agent_type',
+  }),
+});
+
+/** Status for every agent without a hook rule: only the `tools:` CSV restricts it. */
+export const DEFAULT_ENFORCEMENT = Object.freeze({
+  status: 'allowlist-only',
+  scope: 'the generated `tools:` allowlist is the only restriction',
+  binding: null,
+});
+
 
 /**
  * Closed body-rewrite table. A rule fires only on syntax that unambiguously
@@ -169,3 +390,154 @@ export const DROPPED_TOOL_TOKENS = Object.freeze([
   'pantheon_deepwork',
   'mcp_tools',
 ]);
+
+/**
+ * First line of every generated Cline rule. Cline injects rule files as system
+ * prompt context, so the file has to say so before the agent body starts.
+ */
+export const CLINE_RULE_PREPEND =
+  '> Pantheon rule for Cline. This content is loaded as system prompt context.';
+
+/**
+ * Workspace rule directory Cline reads. Rule files must be markdown:
+ * the loader accepts `.md`, `.markdown` and `.txt` (and the single legacy
+ * `.clinerules` file), so the bundle writes `.md`.
+ */
+export const CLINE_RULE_DIR = '.clinerules';
+
+/** Workflow directory under the rules root; workflows load only when invoked. */
+export const CLINE_WORKFLOW_DIR = '.clinerules/workflows';
+
+/**
+ * Skills live outside `.clinerules/` so they are not injected as rules. Cline
+ * discovers project skills natively in `.agents/skills/`; the bundle ships them
+ * at this root path and `PORTABILITY.md` names the one-step activation.
+ */
+export const CLINE_SKILL_DIR = 'skills';
+
+/**
+ * Auto-loaded `.clinerules/` size above which the emitter warns and recommends
+ * `--agents`. Character count, not tokens: the token estimate is chars / 4.
+ */
+export const CLINE_CONTEXT_WARN_CHARS = 60000;
+
+/** Divisor used for the token estimate in the context cost tables. */
+export const CHARS_PER_TOKEN_ESTIMATE = 4;
+
+/**
+ * Codex layout. One TOML per agent under `.codex/agents/`; skills keep the
+ * source layout under `.agents/skills/`; shared instructions live in a single
+ * `AGENTS.md` at the bundle root.
+ */
+export const CODEX_AGENT_DIR = '.codex/agents';
+
+/** Skills directory Codex reads (same path and format as the source pack). */
+export const CODEX_SKILL_DIR = '.agents/skills';
+
+/** Shared-instruction file Codex concatenates into the request context. */
+export const CODEX_AGENTS_MD = 'AGENTS.md';
+
+/**
+ * Documented concatenation ceiling for the hierarchical `AGENTS.md` chain
+ * (`project_doc_max_bytes`). Anything beyond it is truncated silently by the
+ * host, so the emitter measures against it rather than hoping.
+ */
+export const CODEX_AGENTS_MD_MAX_BYTES = 32768;
+
+/** Bootstrap script that resolves the placeholder paths and creates the venv. */
+export const CODEX_SETUP_PATH = 'codex/setup.sh';
+
+/** Instruction files prefixed with this are scoped to one agent in the source pack. */
+export const AGENT_SCOPED_PREFIX = 'zeus-';
+
+/**
+ * zcode layout. One markdown file per persona under `agents/`, installed at
+ * **user scope only** (`~/.zcode/agents/<name>.md`) by `zcode/setup.sh
+ * --install-agents`; the shared instructions keep the single hierarchical
+ * `AGENTS.md`; skills keep the `.agents/skills/` compatibility root; MCP and
+ * hooks both live in the single `.zcode/config.json`.
+ */
+export const ZCODE_AGENTS_MD = 'AGENTS.md';
+
+/**
+ * Bundle directory holding the fourteen persona files. Not a workspace path the
+ * host reads: the documented location is `~/.zcode/agents/`, so the files are a
+ * payload for the explicit install step, never an auto-discovered tree.
+ */
+export const ZCODE_AGENT_DIR = 'agents';
+
+/**
+ * Tool names a zcode subagent `tools:` list accepts, in the order the emitter
+ * writes them. Verified, not assumed — two primary sources agree:
+ *
+ * 1. `zcode.z.ai/en/docs/subagents`, section “Tools and MCP”: the Settings
+ *    checkbox list for a custom list “only contains built-in tools (`Read` /
+ *    `Grep` / `Glob` / `Bash` / `Edit` / `Write` / `WebFetch` / `WebSearch` /
+ *    `TodoWrite`)”, and the list is exhaustive.
+ * 2. `zai-org/ZCode`, `apps/zcode-cli/packages/core/src/subagent/profile.ts`:
+ *    the built-in Explore profile declares exactly
+ *    `['Bash','Glob','Grep','Read','WebFetch','WebSearch','TodoWrite']`, and
+ *    `general-purpose` declares `['*']` (all tools).
+ *
+ * Nothing outside this list is written: `zcode.z.ai/en/docs/usage/04-tools`
+ * (repo path `apps/zcode-cli/docs/usage/04-tools.md`) warns that the tool set is
+ * a build/model/host product and that a model-authored name is not a registry
+ * entry, which is why the list above is the closed set and not the registry.
+ *
+ * @type {readonly string[]}
+ */
+export const ZCODE_TOOL_ALLOWLIST = Object.freeze([
+  'Read',
+  'Grep',
+  'Glob',
+  'Bash',
+  'Edit',
+  'Write',
+  'WebFetch',
+  'WebSearch',
+  'TodoWrite',
+]);
+
+/**
+ * Abstract capability → zcode tool tokens.
+ *
+ * `delegate` maps to nothing: the docs state a subagent cannot spawn subagents
+ * of its own, and no delegation tool name appears in the custom-list vocabulary.
+ * The capability survives as prose, and `PORTABILITY.md` says so.
+ *
+ * @type {Readonly<Record<string, readonly string[]>>}
+ */
+export const CAPABILITY_TO_ZCODE_TOKENS = Object.freeze({
+  fsRead: Object.freeze(['Read', 'Grep', 'Glob']),
+  fsWrite: Object.freeze(['Write', 'Edit']),
+  execShell: Object.freeze(['Bash']),
+  netFetch: Object.freeze(['WebFetch']),
+  delegate: Object.freeze([]),
+});
+
+/** Skills root zcode reads as a compatibility source (`.zcode/skills` is the native one). */
+export const ZCODE_SKILL_DIR = '.agents/skills';
+
+/** Workspace command directory: one markdown file per `/command`. */
+export const ZCODE_COMMAND_DIR = 'commands';
+
+/** Emitted config: `mcp.servers` plus the `hooks` block. */
+export const ZCODE_CONFIG_PATH = '.zcode/config.json';
+
+/** Guard adapter, registered as a `PreToolUse` hook. */
+export const ZCODE_HOOK_PATH = '.zcode/hooks/guard-zcode.mjs';
+
+/** Shared rule matrix, copied byte for byte next to the adapter. */
+export const ZCODE_CORE_PATH = '.zcode/hooks/pantheon-guard.mjs';
+
+/** Bootstrap script: resolves the placeholder and creates the shared venv. */
+export const ZCODE_SETUP_PATH = 'zcode/setup.sh';
+
+/**
+ * `PreToolUse` matcher: the documented built-in tool names this guard decides
+ * about (`Write` / `Edit` / `Bash`). An exact name list, not a regex — zcode
+ * treats a value made only of letters, digits, underscores and `|` as a name
+ * list.
+ */
+export const ZCODE_HOOK_MATCHER = 'Bash|Write|Edit';
+

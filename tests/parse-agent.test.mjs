@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { parseDocument } from '../src/parse/frontmatter.mjs';
-import { parseAgentDocument, permissionToCapabilities } from '../src/parse/agent.mjs';
+import { parseAgentDocument, normalizeMode, permissionToCapabilities } from '../src/parse/agent.mjs';
 import { AGENT_IDS, edgeSourceDir, requireRealSource, sourceDir } from './helpers.mjs';
 
 /**
@@ -85,8 +85,7 @@ test('permission map converts to abstract capabilities', () => {
   assert.equal(apollo.capabilities.fsRead, true);
 });
 
-test('delegation allowlist is extracted from task.<agent>', () => {
-  requireRealSource();
+test('delegation allowlist is extracted from task.<agent>', () => {  requireRealSource();
   const { ir: zeus } = loadAgent(path.join(sourceDir, 'src', 'agents'), 'zeus');
   assert.deepEqual(zeus.capabilities.delegate, ['*']);
   assert.equal(zeus.mode, 'primary');
@@ -98,6 +97,22 @@ test('delegation allowlist is extracted from task.<agent>', () => {
 
   const { ir: talos } = loadAgent(path.join(sourceDir, 'src', 'agents'), 'talos');
   assert.deepEqual(talos.capabilities.delegate, []);
+});
+
+test('only a source `primary` becomes primary; `all` stays a subagent', () => {
+  requireRealSource();
+  const dir = path.join(sourceDir, 'src', 'agents');
+
+  const primaries = AGENT_IDS.filter((id) => loadAgent(dir, id).ir.mode === 'primary');
+  assert.deepEqual(primaries, ['zeus'], 'exactly one agent is the session prompt');
+  assert.equal(loadAgent(dir, 'mnemosyne').ir.mode, 'subagent', 'mode: all does not promote');
+  assert.equal(loadAgent(dir, 'apollo').ir.mode, 'subagent');
+
+  assert.equal(normalizeMode('primary'), 'primary');
+  assert.equal(normalizeMode('all'), 'subagent');
+  assert.equal(normalizeMode('subagent'), 'subagent');
+  assert.equal(normalizeMode(undefined), 'subagent');
+  assert.equal(normalizeMode(null), 'subagent');
 });
 
 test('plugin-only permission keys are preserved, never dropped', () => {
@@ -146,7 +161,7 @@ test('unknown permission keys land in pluginOnly (edge-b)', () => {
   assert.ok(ir.capabilities.pluginOnly.includes('mystery_tool'));
   assert.ok(ir.capabilities.pluginOnly.includes('another_mystery'));
   assert.deepEqual(ir.capabilities.delegate, ['apollo']);
-  assert.equal(ir.mode, 'primary');
+  assert.equal(ir.mode, 'subagent', '`mode: all` does not promote an agent to primary');
   assert.equal(ir.temperature, 0.5);
   assert.equal(ir.mcp['pantheon-resources'], 'all');
   assert.deepEqual(ir.mcp['pantheon-memory'], ['memory_search', 'memory_recall']);

@@ -1,0 +1,461 @@
+/**
+ * S7 — Codex emitter: one TOML per agent, a measured `AGENTS.md`, the shared
+ * skills tree, the MCP/hook config, the adapter guard and the IR-only boundary.
+ *
+ * `smol-toml` is a devDependency used here (and only here, plus the writer's own
+ * test) to prove the emitted TOML parses with a third-party parser.
+ */
+
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { parse } from 'smol-toml';
+import yaml from 'js-yaml';
+import { run } from '../src/cli.mjs';
+import { readCodexGuardAssets } from '../src/emit/codex-assets.mjs';
+import { buildCodex, instructionId } from '../src/emit/codex.mjs';
+import { validateCodexConfig, validateCodexHooks } from '../src/emit/codex-validate.mjs';
+import { buildIr } from '../src/ir/build.mjs';
+import {
+  CODEX_AGENTS_MD,
+  CODEX_AGENTS_MD_MAX_BYTES,
+  CODEX_AGENT_DIR,
+  CODEX_SETUP_PATH,
+  CODEX_SKILL_DIR,
+} from '../src/vocab/tables.mjs';
+import {
+  AGENT_IDS,
+  edgeSourceDir,
+  inspectEmitterGraph,
+  repoRoot,
+  requireRealSource,
+  sourceDir,
+  tempDir,
+} from './helpers.mjs';
+
+/** @type {import('../src/ir/build.mjs').IrBundle | null} */
+let bundle = null;
+/** @type {ReturnType<typeof buildCodex> | null} */
+let built = null;
+
+function real() {
+  if (built === null || bundle === null) {
+    requireRealSource();
+    bundle = buildIr(sourceDir);
+    built = buildCodex(bundle, { guard: readCodexGuardAssets() });
+  }
+  return built;
+}
+
+/** @param {string} relPath */
+function artifact(relPath) {
+  const content = real().files.get(relPath);
+  assert.ok(content !== undefined, `missing generated file ${relPath}`);
+  return content;
+}
+
+/** The emitted TOML parsed by an independent parser. */
+function parseAgent(id) {
+  return /** @type {any} */ (JSON.parse(JSON.stringify(parse(artifact(`${CODEX_AGENT_DIR}/${id}.toml`)))));
+}
+
+const POLICY_KEYS = ['sandbox_mode', 'approval_policy', 'model_provider', 'mcp_servers', 'tools', 'model'];
+
+test('one TOML per agent, exactly three fields, no policy key anywhere', () => {
+  const { files } = real();
+  const tomls = [...files.keys()].filter((relPath) => /^\.codex\/agents\/[^/]+\.toml$/.test(relPath));
+  assert.equal(tomls.length, 14);
+  assert.deepEqual(
+    tomls.map((relPath) => path.basename(relPath, '.toml')).sort(),
+    [...AGENT_IDS].sort(),
+  );
+  assert.ok(
+    ![...files.keys()].some((relPath) => /^\.codex\/agents\/[^/]+\.md$/.test(relPath)),
+    'a custom agent is TOML; no .md agent file may exist',
+  );
+
+  for (const id of AGENT_IDS) {
+    const content = artifact(`${CODEX_AGENT_DIR}/${id}.toml`);
+    for (const key of POLICY_KEYS) {
+      assert.doesNotMatch(content, new RegExp(`^${key}\\s*=`, 'm'), `${id}: ${key} must not be emitted`);
+    }
+    const parsed = parseAgent(id);
+    assert.deepEqual(Object.keys(parsed), ['name', 'description', 'developer_instructions'], `${id}: field order`);
+    assert.equal(typeof parsed.name, 'string');
+    assert.notEqual(parsed.description, '', `${id}: description is not dropped`);
+    assert.ok(parsed.developer_instructions.length > 100, `${id}: body is present`);
+  }
+});
+
+test('the developer_instructions body is the source body plus the shared rewrite table', () => {
+  for (const { ir } of /** @type {import('../src/ir/build.mjs').IrBundle} */ (bundle).agents) {
+    const emitted = parseAgent(ir.id).developer_instructions;
+    const sourceBody = ir.body.startsWith('\n') ? ir.body.slice(1) : ir.body;
+    const normalised = sourceBody.endsWith('\n') ? sourceBody : `${sourceBody}\n`;
+    const prefix = ir.id === 'zeus' ? normalised : emitted;
+
+    assert.ok(
+      prefix.startsWith(normalised.slice(0, Math.min(40, normalised.length))),
+      `${ir.id}: body starts where the source body starts`,
+    );
+    const reversed = emitted
+      .replace(/`Task\(/g, '`task(')
+      .replace(/`Task`/g, '`task`')
+      .replace(/`Bash`/g, '`execute`');
+    if (ir.id === 'zeus') {
+      assert.ok(
+        reversed.startsWith(normalised),
+        'zeus: everything before the appended block is the rewritten body',
+      );
+      assert.equal(
+        reversed.slice(normalised.length).startsWith('\n---\n'),
+        true,
+        'zeus: the appended block is separated by a rule',
+      );
+    } else {
+      assert.equal(reversed, normalised, `${ir.id}: only table rewrites changed the body`);
+    }
+  }
+});
+
+test('only zeus receives the zeus-* instruction files', () => {
+  const zeus = parseAgent('zeus').developer_instructions;
+  const scoped = /** @type {import('../src/ir/build.mjs').IrBundle} */ (bundle).instructions.filter((instruction) =>
+    instruction.file.startsWith('zeus-'),
+  );
+  assert.equal(scoped.length, 5);
+
+  for (const instruction of scoped) {
+    assert.ok(zeus.includes(`## ${instructionId(instruction.file)}`), `${instruction.file}: heading in zeus.toml`);
+  }
+  for (const id of AGENT_IDS) {
+    if (id === 'zeus') continue;
+    const body = parseAgent(id).developer_instructions;
+    for (const instruction of scoped) {
+      assert.ok(
+        !body.includes(instruction.body.trimEnd().slice(0, 60)),
+        `${id}: must not carry ${instruction.file}`,
+      );
+    }
+  }
+});
+
+test('AGENTS.md carries only the shared instructions, measured against 32 KiB', () => {
+  const content = artifact(CODEX_AGENTS_MD);
+  const instructions = /** @type {import('../src/ir/build.mjs').IrBundle} */ (bundle).instructions;
+  const shared = instructions.filter((instruction) => !instruction.file.startsWith('zeus-'));
+
+  assert.equal(shared.length, 6);
+  assert.doesNotMatch(content, /^## zeus-/m, 'no zeus-* heading may leak into the shared file');
+  assert.doesNotMatch(content, /^---$/m, 'no frontmatter fence: AGENTS.md is plain markdown');
+
+  const headings = shared.map((instruction) => `## ${instructionId(instruction.file)}`);
+  const positions = headings.map((heading) => content.indexOf(`${heading}\n`));
+  positions.forEach((position, index) => {
+    assert.ok(position >= 0, `${headings[index]}: block is present`);
+    if (index > 0) assert.ok(position > positions[index - 1], 'blocks are in alphabetical order');
+  });
+
+  const bytes = Buffer.byteLength(content, 'utf8');
+  assert.ok(bytes < CODEX_AGENTS_MD_MAX_BYTES, `${bytes} bytes must stay under the ceiling`);
+  assert.equal(real().report.agentsMd.bytes, bytes, 'the report measures the emitted file');
+  assert.equal(real().report.agentsMd.overLimit, false);
+
+  const reportText = real().reportText;
+  assert.match(reportText, /\| \*\*`AGENTS\.md` total\*\* \| \*\*\d+\*\* \|/);
+  assert.match(reportText, new RegExp(`\\| Ceiling \\| ${CODEX_AGENTS_MD_MAX_BYTES} \\|`));
+  assert.match(reportText, new RegExp(`\\| Headroom \\| ${CODEX_AGENTS_MD_MAX_BYTES - bytes} \\|`));
+});
+
+test('skills keep the source path and format, references included', () => {
+  const { files, report } = real();
+  assert.equal(report.skills.length, 25);
+  const skillDocs = [...files.keys()].filter((relPath) => /^\.agents\/skills\/[^/]+\/SKILL\.md$/.test(relPath));
+  assert.equal(skillDocs.length, 25);
+
+  assert.equal(
+    files.get(`${CODEX_SKILL_DIR}/tdd-with-agents/SKILL.md`),
+    fs.readFileSync(path.join(sourceDir, 'src/skills/tdd-with-agents/SKILL.md'), 'utf8'),
+  );
+  assert.ok(files.has(`${CODEX_SKILL_DIR}/tdd-with-agents/references/testing-by-layer.md`));
+});
+
+test('config.toml declares the two stdio servers through mcp_home, with no type and no cwd', () => {
+  const content = artifact('.codex/config.toml');
+  const parsed = /** @type {any} */ (JSON.parse(JSON.stringify(parse(content))));
+  const servers = parsed.mcp_servers;
+
+  assert.deepEqual(Object.keys(servers).sort(), ['pantheon-memory', 'pantheon-resources']);
+  for (const [name, server] of Object.entries(/** @type {Record<string, any>} */ (servers))) {
+    assert.deepEqual(Object.keys(server).sort(), ['args', 'command', 'env'], `${name}: no type, no cwd`);
+    assert.match(server.command, /^\$\{PANTHEON_BUNDLE_ROOT\}\/mcp\/venv\/bin\/python3$/);
+    const file = name === 'pantheon-memory' ? 'memory_mcp.py' : 'mcp_resources.py';
+    assert.deepEqual(server.args, [`\${PANTHEON_BUNDLE_ROOT}/mcp/servers/${file}`]);
+    assert.deepEqual(server.env, {
+      PANTHEON_HOME: '${PANTHEON_BUNDLE_ROOT}/mcp-home',
+      PANTHEON_PROJECT: '${PANTHEON_BUNDLE_ROOT}',
+    });
+  }
+  assert.deepEqual(validateCodexConfig(content), []);
+});
+
+test('hooks.json registers PreToolUse for writes and shell, pointing at the adapter', () => {
+  const content = artifact('.codex/hooks.json');
+  const parsed = JSON.parse(content);
+
+  assert.match(parsed.hooks.PreToolUse[0].matcher, /Bash/);
+  assert.match(parsed.hooks.PreToolUse[0].matcher, /apply_patch/);
+  const handler = parsed.hooks.PreToolUse[0].hooks[0];
+  assert.equal(handler.type, 'command');
+  assert.match(handler.command, /^node "\$\{PANTHEON_BUNDLE_ROOT\}\/\.codex\/hooks\/guard-codex\.mjs"$/);
+  assert.deepEqual(validateCodexHooks(content), []);
+});
+
+test('the hook bundle is the shared matrix plus a normaliser, never a copy of the rules', () => {
+  const { files } = real();
+  assert.equal(
+    files.get('.codex/hooks/pantheon-guard.mjs'),
+    fs.readFileSync(path.join(repoRoot, 'src/assets/pantheon-guard.mjs'), 'utf8'),
+    'the core guard is copied byte for byte',
+  );
+  const adapter = files.get('.codex/hooks/guard-codex.mjs');
+  assert.ok(adapter !== undefined);
+  assert.match(adapter, /import \{ decide \} from '\.\/pantheon-guard\.mjs';/);
+  assert.match(adapter, /tool_input\.command/, 'apply_patch paths come from the patch body');
+  assert.doesNotMatch(adapter, /const WRITE_TOOLS/, 'the rule tables must not be duplicated');
+});
+
+test('the emitted adapter passes its own matrix in the generated bundle', () => {
+  const out = tempDir();
+  assert.equal(run(['--source', sourceDir, '--out', out, '--target', 'codex']).exitCode, 0);
+
+  const adapter = path.join(out, '.codex/hooks/guard-codex.mjs');
+  const result = spawnSync(process.execPath, [adapter, '--self-test'], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /21 passed, 0 failed/);
+
+  // A block is exit 2 with the reason on stderr: the documented Codex contract.
+  const blocked = spawnSync(process.execPath, [adapter, '--agent', 'apollo'], {
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' } }),
+    encoding: 'utf8',
+  });
+  assert.equal(blocked.status, 2);
+  assert.match(blocked.stderr, /PANTHEON_GUARD: apollo é read-only/);
+
+  // Unbound: fail-open with the explicit warning, never a silent allow.
+  const unbound = spawnSync(process.execPath, [adapter], {
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' } }),
+    encoding: 'utf8',
+  });
+  assert.equal(unbound.status, 0);
+  assert.match(unbound.stderr, /agent_type ausente/);
+});
+
+test('codex/setup.sh is POSIX sh and --print resolves both files without side effects', () => {
+  const out = tempDir();
+  assert.equal(run(['--source', sourceDir, '--out', out, '--target', 'codex']).exitCode, 0);
+  const script = path.join(out, CODEX_SETUP_PATH);
+
+  const syntax = spawnSync('sh', ['-n', script], { encoding: 'utf8' });
+  assert.equal(syntax.status, 0, syntax.stderr);
+
+  const before = {
+    config: fs.readFileSync(path.join(out, '.codex/config.toml'), 'utf8'),
+    hooks: fs.readFileSync(path.join(out, '.codex/hooks.json'), 'utf8'),
+  };
+  const printed = spawnSync('sh', [script, '--print'], { encoding: 'utf8' });
+  assert.equal(printed.status, 0, printed.stderr);
+  assert.match(printed.stdout, /=== \.codex\/config\.toml ===/);
+  assert.match(printed.stdout, /=== \.codex\/hooks\.json ===/);
+  assert.doesNotMatch(printed.stdout, /\$\{PANTHEON_BUNDLE_ROOT\}/, 'no placeholder survives');
+  assert.ok(printed.stdout.includes(`${out}/mcp/venv/bin/python3`), 'absolute interpreter');
+
+  assert.equal(fs.readFileSync(path.join(out, '.codex/config.toml'), 'utf8'), before.config, '--print rewrites nothing');
+  assert.equal(fs.readFileSync(path.join(out, '.codex/hooks.json'), 'utf8'), before.hooks, '--print rewrites nothing');
+  assert.ok(!fs.existsSync(path.join(out, 'mcp/venv')), '--print creates no venv');
+});
+
+test('--check accepts a resolved config/hooks pair and rejects the field that broke', () => {
+  requireRealSource();
+  const out = tempDir();
+  assert.equal(run(['--source', sourceDir, '--out', out, '--target', 'codex']).exitCode, 0);
+
+  const configFile = path.join(out, '.codex/config.toml');
+  const hooksFile = path.join(out, '.codex/hooks.json');
+  const originalConfig = fs.readFileSync(configFile, 'utf8');
+  const originalHooks = fs.readFileSync(hooksFile, 'utf8');
+
+  const resolve = (/** @type {string} */ text) => text.replaceAll('${PANTHEON_BUNDLE_ROOT}', out);
+  fs.writeFileSync(configFile, resolve(originalConfig));
+  fs.writeFileSync(hooksFile, resolve(originalHooks));
+
+  const checked = run(['--source', sourceDir, '--out', out, '--target', 'codex', '--check']);
+  assert.equal(checked.exitCode, 0, checked.stderr);
+  assert.match(checked.stdout, /no drift/);
+
+  /** @type {[string, string, RegExp][]} */
+  const cases = [
+    [
+      'forbidden type',
+      resolve(originalConfig).replace('[mcp_servers.pantheon-memory]\n', '[mcp_servers.pantheon-memory]\ntype = "stdio"\n'),
+      /type is forbidden/,
+    ],
+    [
+      'unexpected env key',
+      resolve(originalConfig).replace('PANTHEON_HOME = ', 'OPENAI_API_KEY = "x"\nPANTHEON_HOME = '),
+      /env\.OPENAI_API_KEY is not a recognised key/,
+    ],
+    ['foreign interpreter', resolve(originalConfig).replace(`${out}/mcp/venv/bin/python3`, '/usr/bin/python3'), /command must end with mcp\/venv\/bin\/python3/],
+    ['extra server table', `${resolve(originalConfig)}\n[mcp_servers.phantom]\ncommand = "${out}/mcp/venv/bin/python3"\n`, /unexpected server/],
+  ];
+  for (const [label, content, pattern] of cases) {
+    fs.writeFileSync(configFile, content);
+    const result = run(['--source', sourceDir, '--out', out, '--target', 'codex', '--check']);
+    assert.equal(result.exitCode, 1, `${label}: exits 1`);
+    assert.match(result.stderr, /differs: \.codex\/config\.toml \(structural:/, `${label}: structural label`);
+    assert.match(result.stderr, pattern, `${label}: names the failure`);
+  }
+  fs.writeFileSync(configFile, resolve(originalConfig));
+
+  /** @type {[string, (doc: any) => void, RegExp][]} */
+  const hookCases = [
+    [
+      'extra event',
+      (doc) => {
+        doc.hooks.Stop = [{ hooks: [{ type: 'command', command: 'true' }] }];
+      },
+      /must declare exactly \["PreToolUse"\]/,
+    ],
+    [
+      'missing apply_patch alias',
+      (doc) => {
+        doc.hooks.PreToolUse[0].matcher = 'Bash';
+      },
+      /matcher must cover apply_patch/,
+    ],
+    [
+      'foreign hook path',
+      (doc) => {
+        doc.hooks.PreToolUse[0].hooks[0].command = 'node other.mjs';
+      },
+      /command must end with \.codex\/hooks\/guard-codex\.mjs/,
+    ],
+  ];
+  for (const [label, mutate, pattern] of hookCases) {
+    const doc = JSON.parse(resolve(originalHooks));
+    mutate(doc);
+    fs.writeFileSync(hooksFile, JSON.stringify(doc, null, 2));
+    const result = run(['--source', sourceDir, '--out', out, '--target', 'codex', '--check']);
+    assert.equal(result.exitCode, 1, `${label}: exits 1`);
+    assert.match(result.stderr, /differs: \.codex\/hooks\.json \(structural:/, `${label}: structural label`);
+    assert.match(result.stderr, pattern, `${label}: names the failure`);
+  }
+
+  fs.writeFileSync(hooksFile, '{ not json\n');
+  const broken = run(['--source', sourceDir, '--out', out, '--target', 'codex', '--check']);
+  assert.equal(broken.exitCode, 1);
+  assert.match(broken.stderr, /not valid JSON/);
+
+  fs.writeFileSync(hooksFile, resolve(originalHooks));
+  assert.equal(run(['--source', sourceDir, '--out', out, '--target', 'codex', '--check']).exitCode, 0);
+});
+
+test('the CLI writes the Codex tree, is idempotent and --check follows an agent TOML', () => {
+  requireRealSource();
+  const out = tempDir();
+
+  const first = run(['--source', sourceDir, '--out', out, '--target', 'codex']);
+  assert.equal(first.exitCode, 0, first.stderr);
+  assert.ok(fs.existsSync(path.join(out, '.codex/agents/zeus.toml')));
+  assert.ok(fs.existsSync(path.join(out, 'AGENTS.md')));
+  assert.ok(fs.existsSync(path.join(out, '.agents/skills/tdd-with-agents/SKILL.md')));
+  assert.ok(!fs.existsSync(path.join(out, '.mcp.json')), 'no Claude Code artefact in a Codex bundle');
+  assert.ok(!fs.existsSync(path.join(out, 'CLAUDE.md')));
+
+  const checked = run(['--source', sourceDir, '--out', out, '--target', 'codex', '--check']);
+  assert.equal(checked.exitCode, 0, checked.stderr);
+
+  fs.appendFileSync(path.join(out, '.codex/agents/hermes.toml'), '\nhand edit\n');
+  const drifted = run(['--source', sourceDir, '--out', out, '--target', 'codex', '--check']);
+  assert.equal(drifted.exitCode, 1);
+  assert.match(drifted.stderr, /differs: \.codex\/agents\/hermes\.toml/);
+
+  assert.equal(run(['--source', sourceDir, '--out', out, '--target', 'codex']).exitCode, 0);
+  assert.equal(run(['--source', sourceDir, '--out', out, '--target', 'codex', '--check']).exitCode, 0);
+});
+
+test('--agents narrows the bundle, the catalogue mirror and zeus instructions', () => {
+  requireRealSource();
+  const subset = buildCodex(buildIr(sourceDir, { agents: ['zeus', 'apollo'] }), {
+    guard: readCodexGuardAssets(),
+  });
+  const agents = [...subset.files.keys()].filter((relPath) => relPath.startsWith(`${CODEX_AGENT_DIR}/`));
+  assert.deepEqual(agents.sort(), ['.codex/agents/apollo.toml', '.codex/agents/zeus.toml']);
+  assert.deepEqual(
+    [...subset.files.keys()].filter((relPath) => relPath.startsWith('mcp-home/agents/')).sort(),
+    ['mcp-home/agents/apollo.md', 'mcp-home/agents/zeus.md'],
+  );
+  assert.equal(subset.report.agentsMd.shared.length, 6, 'shared instructions are not agent-filtered');
+
+  const withoutZeus = buildCodex(buildIr(sourceDir, { agents: ['hermes'] }), { guard: readCodexGuardAssets() });
+  const body = /** @type {any} */ (
+    JSON.parse(JSON.stringify(parse(/** @type {string} */ (withoutZeus.files.get('.codex/agents/hermes.toml')))))
+  );
+  assert.ok(!body.developer_instructions.includes('# Zeus-only instructions'));
+  assert.match(withoutZeus.reportText, /was not part of this bundle/);
+});
+
+test('the catalogue mirror keeps the YAML shape pantheon-resources parses', () => {
+  const content = artifact('mcp-home/agents/hermes.md');
+  const match = /^---\s*\n([\s\S]*?)\n---/.exec(content);
+  assert.ok(match, 'frontmatter fence present');
+  const data = /** @type {Record<string, unknown>} */ (yaml.load(/** @type {string} */ (match[1])) ?? {});
+  assert.equal(data.name, 'hermes');
+  assert.equal(typeof data.description, 'string');
+  assert.notEqual(data.description, '');
+});
+
+test('a source without src/mcp/ emits no config, no setup and warns', () => {
+  const result = buildCodex(buildIr(edgeSourceDir), { guard: readCodexGuardAssets() });
+  assert.ok(!result.files.has('.codex/config.toml'));
+  assert.ok(!result.files.has(CODEX_SETUP_PATH));
+  assert.ok(result.files.has('.codex/agents/edge-a.toml'), 'agents are still emitted');
+  assert.ok(
+    result.warnings.some((warning) => warning.includes('no src/mcp/')),
+    'the missing bundle is announced, never papered over with a stub',
+  );
+  assert.equal(result.report.mcp.servers.length, 0);
+});
+
+test('the emitter graph never imports the parser and never reads the filesystem', () => {
+  const seen = inspectEmitterGraph(path.join(repoRoot, 'src', 'emit', 'codex.mjs'), repoRoot);
+  assert.ok(seen > 1, 'the import walk visited more than one module');
+});
+
+test('PORTABILITY.md records the measured ceiling, the rule statuses and the omissions', () => {
+  const { reportText } = real();
+
+  assert.match(reportText, /## a\) What degrades/);
+  assert.match(reportText, /policy is \*\*global\*\*/);
+  assert.match(reportText, /profiles are now \*\*separate files\*\*/);
+  assert.match(reportText, /## b\) `AGENTS\.md` against the 32 KiB ceiling/);
+  assert.match(reportText, /## agent-return-format`/);
+  assert.match(reportText, /## d\) Guard hook: payload verified, agent identity not/);
+  assert.match(reportText, /`instrumented` with `--agent mnemosyne`; `prose-only` without a binding/);
+  assert.doesNotMatch(reportText, /enforced-by-hook/, 'the false claim is gone');
+  assert.match(reportText, /no `enforced-global` claim at all/);
+  assert.match(reportText, /## Garantias e não-garantias/);
+  assert.match(reportText, /Restrição por especialista é \*\*convenção de prompt\*\*/);
+  assert.match(reportText, /## e\) Not emitted, and why/);
+  assert.doesNotMatch(reportText, /\d{4}-\d{2}-\d{2}T\d{2}:/, 'no timestamps: idempotency');
+});
+
+test('the Codex bundle carries no secret and no credential-shaped value', () => {
+  const { files } = real();
+  const secret = /(sk-[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|BEGIN [A-Z ]*PRIVATE KEY)/;
+  for (const [relPath, content] of files) {
+    assert.doesNotMatch(content, secret, `${relPath}: credential-shaped value`);
+  }
+});

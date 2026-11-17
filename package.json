@@ -3,7 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Compiler that ports the pantheon-opencode agent pack to the Claude Code layout.",
+  "description": "Compiler that ports the pantheon-opencode agent pack to the Claude Code, Cline, Codex and zcode layouts.",
+  "license": "MIT",
   "main": "bin/port.mjs",
   "bin": {
     "pantheon-port": "bin/port.mjs"
@@ -15,9 +16,21 @@
     "test": "node --test tests/*.test.mjs",
     "test:quick": "node --test tests/*.test.mjs",
     "check": "node bin/port.mjs --source .sources/pantheon-opencode --out dist/claude-code --check",
-    "port": "node bin/port.mjs --source .sources/pantheon-opencode --out dist/claude-code --report"
+    "port": "node bin/port.mjs --source .sources/pantheon-opencode --out dist/claude-code --report",
+    "check:cline": "node bin/port.mjs --source .sources/pantheon-opencode --out dist/cline --target cline --check",
+    "port:cline": "node bin/port.mjs --source .sources/pantheon-opencode --out dist/cline --target cline",
+    "check:codex": "node bin/port.mjs --source .sources/pantheon-opencode --out dist/codex --target codex --check",
+    "port:codex": "node bin/port.mjs --source .sources/pantheon-opencode --out dist/codex --target codex",
+    "guard:selftest": "node dist/claude-code/.claude/hooks/pantheon-guard.mjs --self-test",
+    "guard:selftest:codex": "node dist/codex/.codex/hooks/guard-codex.mjs --self-test",
+    "check:zcode": "node bin/port.mjs --source .sources/pantheon-opencode --out dist/zcode --target zcode --check",
+    "port:zcode": "node bin/port.mjs --source .sources/pantheon-opencode --out dist/zcode --target zcode",
+    "guard:selftest:zcode": "node dist/zcode/.zcode/hooks/guard-zcode.mjs --self-test"
   },
   "dependencies": {
     "js-yaml": "^4.3.2"
+  },
+  "devDependencies": {
+    "smol-toml": "^1.9.1"
   }
 }

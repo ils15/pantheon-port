@@ -1,5 +1,11 @@
 /**
- * CLI plumbing: argument parsing, tree writing and byte-for-byte drift checks.
+ * CLI plumbing: argument parsing, tree writing and drift checks.
+ *
+ * Everything is compared byte for byte, with two documented exceptions: the
+ * files `setup.sh` rewrites carry the bundle's absolute path, so they are
+ * compared structurally instead — `.mcp.json` for Claude Code, `.codex/config.toml`
+ * and `.codex/hooks.json` for Codex, `.zcode/config.json` for zcode. A check that
+ * fires after every setup run is a check nobody reads.
  *
  * @module cli
  */
@@ -7,15 +13,58 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildClaudeCode } from './emit/claude-code.mjs';
+import { buildCline } from './emit/cline.mjs';
+import { buildCodex } from './emit/codex.mjs';
+import { readCodexGuardAssets } from './emit/codex-assets.mjs';
+import { validateCodexConfig, validateCodexHooks } from './emit/codex-validate.mjs';
+import { validateMcpJson } from './emit/mcp-json.mjs';
+import { buildZcode } from './emit/zcode.mjs';
+import { readZcodeGuardAssets } from './emit/zcode-assets.mjs';
+import { validateZcodeConfig } from './emit/zcode-validate.mjs';
+import { buildIr } from './ir/build.mjs';
+
+/** Targets the compiler can emit. */
+export const TARGETS = Object.freeze(['claude', 'cline', 'codex', 'zcode']);
+
+/** Default output directory per target; `--out` always wins. */
+const DEFAULT_OUT = Object.freeze({
+  claude: path.join('dist', 'claude-code'),
+  cline: path.join('dist', 'cline'),
+  codex: path.join('dist', 'codex'),
+  zcode: path.join('dist', 'zcode'),
+});
+
+/** Files compared structurally instead of byte for byte. */
+const STRUCTURAL_VALIDATORS = new Map([
+  ['.mcp.json', validateMcpJson],
+  ['.codex/config.toml', validateCodexConfig],
+  ['.codex/hooks.json', validateCodexHooks],
+  ['.zcode/config.json', validateZcodeConfig],
+]);
 
 /**
  * @typedef {Object} CliOptions
  * @property {string} source
  * @property {string} out
+ * @property {'claude'|'cline'|'codex'|'zcode'} target
+ * @property {string[]} agents
  * @property {boolean} check
  * @property {boolean} report
  * @property {boolean} help
  */
+
+/**
+ * @param {string} value
+ * @returns {string[]}
+ */
+function splitAgents(value) {
+  const ids = value
+    .split(',')
+    .map((id) => id.trim())
+    .filter((id) => id !== '');
+  if (ids.length === 0) throw new Error('--agents requires at least one agent id');
+  return ids;
+}
 
 /**
  * @param {string[]} argv
@@ -23,7 +72,16 @@ import { buildClaudeCode } from './emit/claude-code.mjs';
  */
 export function parseArgs(argv) {
   /** @type {CliOptions} */
-  const options = { source: '', out: path.join('dist', 'claude-code'), check: false, report: false, help: false };
+  const options = {
+    source: '',
+    out: '',
+    target: 'claude',
+    agents: [],
+    check: false,
+    report: false,
+    help: false,
+  };
+  let outGiven = false;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -33,6 +91,13 @@ export function parseArgs(argv) {
         break;
       case '--out':
         options.out = requireValue(argv, ++i, arg);
+        outGiven = true;
+        break;
+      case '--target':
+        options.target = requireValue(argv, ++i, arg);
+        break;
+      case '--agents':
+        options.agents = splitAgents(requireValue(argv, ++i, arg));
         break;
       case '--check':
         options.check = true;
@@ -51,6 +116,12 @@ export function parseArgs(argv) {
 
   if (!options.help && options.source === '') {
     throw new Error('--source <path> is required');
+  }
+  if (!TARGETS.includes(options.target)) {
+    throw new Error(`unknown target ${JSON.stringify(options.target)} (expected ${TARGETS.join(' or ')})`);
+  }
+  if (!outGiven) {
+    options.out = DEFAULT_OUT[/** @type {'claude'|'cline'|'codex'|'zcode'} */ (options.target)];
   }
   return options;
 }
@@ -110,6 +181,14 @@ export function listFiles(root) {
 /**
  * Compare an expected file map with the tree on disk.
  *
+ * `.mcp.json` is validated structurally: any absolute bundle root is accepted,
+ * because `mcp/setup.sh` substitutes one on install and a byte comparison would
+ * report permanent drift. Every other file is compared byte for byte.
+ *
+ * A structural validator receives the template this run generated alongside the
+ * on-disk text, so a check can tell "this bundle does not emit that section" from
+ * "the section was deleted".
+ *
  * @param {string} outDir
  * @param {Map<string, string>} files
  * @returns {{drift: string[], extra: string[]}}
@@ -123,6 +202,13 @@ export function compareTree(outDir, files) {
       drift.push(`missing: ${relPath}`);
       continue;
     }
+    const validator = STRUCTURAL_VALIDATORS.get(relPath);
+    if (validator !== undefined) {
+      for (const problem of validator(fs.readFileSync(full, 'utf8'), content)) {
+        drift.push(`differs: ${relPath} (structural: ${problem})`);
+      }
+      continue;
+    }
     if (Buffer.compare(fs.readFileSync(full), Buffer.from(content, 'utf8')) !== 0) {
       drift.push(`differs: ${relPath}`);
     }
@@ -133,13 +219,62 @@ export function compareTree(outDir, files) {
 }
 
 const USAGE = [
-  'Usage: node bin/port.mjs --source <path> [--out <path>] [--check] [--report]',
+  'Usage: node bin/port.mjs --source <path> [--out <path>] [--target claude|cline|codex|zcode] [--agents a,b] [--check] [--report]',
   '',
-  '  --source <path>  pantheon-opencode checkout to port (read-only)',
-  '  --out <path>     output directory (default: dist/claude-code)',
-  '  --check          regenerate in memory and compare byte for byte; exit 1 on drift',
-  '  --report         print PORTABILITY.md to stdout',
+  '  --source <path>    pantheon-opencode checkout to port (read-only)',
+  '  --out <path>       output directory (default: dist/claude-code, dist/cline, dist/codex or dist/zcode)',
+  '  --target <name>    claude (default), cline, codex or zcode',
+  '  --agents <a,b,c>   emit only these agent ids (default: all)',
+  '  --check            regenerate in memory and compare; exit 1 on drift',
+  '  --report           print PORTABILITY.md to stdout',
+  '',
+  '`--check` compares byte for byte except the files an installed bundle rewrites:',
+  '`.mcp.json` (Claude Code), `.codex/config.toml` + `.codex/hooks.json` (Codex) and',
+  '`.zcode/config.json` (zcode). Those are validated structurally, because `setup.sh`',
+  'substitutes an absolute bundle path into them.',
 ].join('\n');
+
+/**
+ * Dispatch to the target emitter.
+ *
+ * Claude Code reads the source tree through its own parse layer (it predates the
+ * IR); Cline, Codex and zcode take the IR bundle their emitters were built
+ * around. The guard assets are read here, at the boundary, because those
+ * emitters themselves must stay filesystem-free.
+ *
+ * @param {string} target
+ * @param {string} source absolute path to the source checkout
+ * @param {string[]} agents requested agent ids, empty for all
+ * @returns {{files: Map<string, string>, report: any, reportText: string, warnings?: string[]}}
+ */
+function buildTarget(target, source, agents) {
+  if (target === 'cline') return buildCline(buildIr(source, { agents }));
+  if (target === 'codex') {
+    return buildCodex(buildIr(source, { agents }), { guard: readCodexGuardAssets() });
+  }
+  if (target === 'zcode') {
+    return buildZcode(buildIr(source, { agents }), { guard: readZcodeGuardAssets() });
+  }
+  return buildClaudeCode(source, { agents });
+}
+
+/**
+ * @param {string} target
+ * @param {any} report
+ * @returns {string}
+ */
+function summarise(target, report) {
+  if (target === 'cline') {
+    return `${report.agents.length} agent rules, ${report.workflows.length} workflows, ${report.skills.length} skills, ${report.context.rulesChars} chars auto-loaded`;
+  }
+  if (target === 'codex') {
+    return `${report.agents.length} agents, ${report.agentsMd.shared.length} shared instructions (${report.agentsMd.bytes} bytes), ${report.skills.length} skills, ${report.mcp.servers.length} MCP servers`;
+  }
+  if (target === 'zcode') {
+    return `${report.agents.length} agent files, ${report.agentsMd.shared.length} shared instructions (AGENTS.md: ${report.agentsMd.chars} chars, ~${report.agentsMd.tokens} tokens), ${report.commands.length} commands, ${report.skills.length} skills, ${report.mcp.servers.length} MCP servers`;
+  }
+  return `${report.agents.length} agents, ${report.commands.length} commands, ${report.skills.length} skills, ${report.instructions.length} instructions`;
+}
 
 /**
  * @param {string[]} argv
@@ -161,15 +296,17 @@ export function run(argv) {
   const source = path.resolve(options.source);
   const out = path.resolve(options.out);
 
-  /** @type {ReturnType<typeof buildClaudeCode>} */
+  /** @type {{files: Map<string, string>, report: any, reportText: string, warnings?: string[]}} */
   let built;
   try {
-    built = buildClaudeCode(source);
+    built = buildTarget(options.target, source, options.agents);
   } catch (error) {
     return { exitCode: 1, stdout: '', stderr: `port failed: ${error.message}\n` };
   }
 
   const { files, report, reportText } = built;
+  const warningText = built.warnings && built.warnings.length > 0 ? `${built.warnings.join('\n')}\n` : '';
+  const reportBlock = options.report ? reportText : '';
 
   if (options.check) {
     const { drift, extra } = compareTree(out, files);
@@ -177,18 +314,18 @@ export function run(argv) {
     if (problems.length > 0) {
       return {
         exitCode: 1,
-        stdout: options.report ? reportText : '',
+        stdout: `${reportBlock}${warningText}`,
         stderr: `drift detected (${problems.length}):\n${problems.map((p) => `  ${p}`).join('\n')}\n`,
       };
     }
     return {
       exitCode: 0,
-      stdout: `${options.report ? reportText : ''}no drift: ${files.size} files match ${out}\n`,
+      stdout: `${reportBlock}${warningText}no drift: ${files.size} files match ${out}\n`,
       stderr: '',
     };
   }
 
   writeTree(out, files);
-  const summary = `wrote ${files.size} files to ${out} (${report.agents.length} agents, ${report.commands.length} commands, ${report.skills.length} skills, ${report.instructions.length} instructions)\n`;
-  return { exitCode: 0, stdout: `${options.report ? reportText : ''}${summary}`, stderr: '' };
+  const summary = `wrote ${files.size} files to ${out} (${summarise(options.target, report)})\n`;
+  return { exitCode: 0, stdout: `${reportBlock}${warningText}${summary}`, stderr: '' };
 }

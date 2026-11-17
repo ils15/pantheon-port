@@ -163,20 +163,21 @@ test('CLAUDE.md concatenates the 11 instructions in alphabetical order', () => {
   assert.deepEqual(headings, expectedFiles);
 });
 
-test('.mcp.json declares the five servers with the placeholder path', () => {
+test('.mcp.json declares the two bundled servers as a resolved-later template', () => {
   const { files } = real();
   const json = JSON.parse(/** @type {string} */ (files.get('.mcp.json')));
-  assert.deepEqual(Object.keys(json.mcpServers).sort(), [
-    'pantheon-code-mode',
-    'pantheon-memory',
-    'pantheon-persistence',
-    'pantheon-resources',
-    'pantheon-vision',
-  ]);
-  for (const [name, server] of Object.entries(json.mcpServers)) {
-    assert.equal(server.type, 'stdio', `${name}: type`);
-    assert.equal(server.command, 'python3', `${name}: command`);
-    assert.match(server.args[0], /^\$\{PANTHEON_MCP_DIR\}\/[a-z_]+\.py$/, `${name}: placeholder path`);
+  assert.deepEqual(Object.keys(json.mcpServers).sort(), ['pantheon-memory', 'pantheon-resources']);
+
+  for (const [name, server] of Object.entries(/** @type {Record<string, any>} */ (json.mcpServers))) {
+    assert.deepEqual(Object.keys(server), ['command', 'args', 'env'], `${name}: key set`);
+    assert.equal(server.type, undefined, `${name}: stdio transport is inferred, no type key`);
+    assert.equal(server.cwd, undefined, `${name}: both servers resolve from the environment`);
+    assert.equal(server.command, '${PANTHEON_BUNDLE_ROOT}/mcp/venv/bin/python3', `${name}: command`);
+    assert.match(server.args[0], /^\$\{PANTHEON_BUNDLE_ROOT\}\/mcp\/servers\/[a-z_]+\.py$/, `${name}: args`);
+    assert.deepEqual(server.env, {
+      PANTHEON_HOME: '${PANTHEON_BUNDLE_ROOT}/mcp-home',
+      PANTHEON_PROJECT: '${PANTHEON_BUNDLE_ROOT}',
+    });
   }
 });
 
@@ -188,7 +189,8 @@ test('PORTABILITY.md reports degradations, rewrites and untokenised capabilities
   assert.match(reportText, /reasoning_effort `medium`/);
   assert.match(reportText, /temperature `0\.3`/);
   assert.match(reportText, /todowrite/);
-  assert.match(reportText, /PANTHEON_MCP_DIR/);
+  assert.match(reportText, /## e\) MCP servers/);
+  assert.match(reportText, /PANTHEON_BUNDLE_ROOT/);
   assert.doesNotMatch(reportText, /\d{4}-\d{2}-\d{2}T\d{2}:/, 'no timestamps: idempotency');
 });
 

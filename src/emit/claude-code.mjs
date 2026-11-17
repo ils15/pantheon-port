@@ -1,0 +1,249 @@
+/**
+ * Claude Code emitter: source tree → in-memory file map + portability report.
+ *
+ * Nothing is written to disk here; `buildClaudeCode` is pure apart from reading
+ * the source tree, which keeps `--check` and idempotency trivially testable.
+ *
+ * @module emit/claude-code
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { parseDocument } from '../parse/frontmatter.mjs';
+import { parseAgentDocument } from '../parse/agent.mjs';
+import { readCommands, readInstructions } from '../parse/commands.mjs';
+import { readSkills } from '../parse/skills.mjs';
+import {
+  CAPABILITY_TO_CLAUDE_TOKENS,
+  CLAUDE_TOOL_ALLOWLIST,
+  MCP_DIR_PLACEHOLDER,
+  MCP_SERVERS,
+  PLUGIN_TOKEN_TO_CLAUDE_TOKEN,
+} from '../vocab/tables.mjs';
+import { rewriteBody } from './rewrite.mjs';
+import { serializeFrontmatter } from './frontmatter-writer.mjs';
+import { renderReport } from './report.mjs';
+
+/**
+ * @typedef {Object} AgentReport
+ * @property {string} id
+ * @property {string} sourceMode
+ * @property {string} mode
+ * @property {string[]} tools
+ * @property {string[]} degradations
+ * @property {string[]} omittedTools
+ * @property {string[]} unknownKeys
+ * @property {import('../ir/types.mjs').VocabHit[]} rewrites
+ * @property {import('../ir/types.mjs').VocabHit[]} mentions
+ */
+
+/**
+ * @typedef {Object} PortReport
+ * @property {string} sourceDir
+ * @property {AgentReport[]} agents
+ * @property {{id: string, agent: string, unknownKeys: string[], notes: string[], rewrites: import('../ir/types.mjs').VocabHit[], mentions: import('../ir/types.mjs').VocabHit[]}[]} commands
+ * @property {{id: string, references: string[]}[]} skills
+ * @property {{file: string, title: string}[]} instructions
+ */
+
+/**
+ * @param {import('../ir/types.mjs').AgentCapabilities} capabilities
+ * @returns {string[]} tools in allowlist order
+ */
+export function toolsForCapabilities(capabilities) {
+  const selected = new Set();
+  for (const capability of ['fsRead', 'fsWrite', 'execShell', 'netFetch']) {
+    if (!capabilities[capability]) continue;
+    for (const token of CAPABILITY_TO_CLAUDE_TOKENS[capability]) selected.add(token);
+  }
+  if (capabilities.delegate.length > 0) {
+    for (const token of CAPABILITY_TO_CLAUDE_TOKENS.delegate) selected.add(token);
+  }
+  for (const pluginToken of capabilities.pluginOnly) {
+    const mapped = PLUGIN_TOKEN_TO_CLAUDE_TOKEN[pluginToken];
+    if (mapped) selected.add(mapped);
+  }
+  return CLAUDE_TOOL_ALLOWLIST.filter((token) => selected.has(token));
+}
+
+/**
+ * @param {string} sourceDir absolute path to the pantheon-opencode checkout
+ * @returns {{files: Map<string, string>, report: PortReport}}
+ */
+export function buildClaudeCode(sourceDir) {
+  const agentsDir = path.join(sourceDir, 'src', 'agents');
+  if (!fs.existsSync(agentsDir)) {
+    throw new Error(`source is not a pantheon-opencode checkout: ${agentsDir} missing`);
+  }
+
+  /** @type {Map<string, string>} */
+  const files = new Map();
+  /** @type {PortReport} */
+  const report = {
+    sourceDir,
+    agents: [],
+    commands: [],
+    skills: [],
+    instructions: [],
+  };
+
+  const agentFiles = fs
+    .readdirSync(agentsDir)
+    .filter((file) => file.endsWith('.md'))
+    .sort();
+
+  for (const file of agentFiles) {
+    const full = path.join(agentsDir, file);
+    const id = file.replace(/\.md$/, '');
+    const doc = parseDocument(fs.readFileSync(full, 'utf8'), full);
+    const { ir, notes } = parseAgentDocument(doc, id);
+
+    const relPath = `.claude/agents/${id}.md`;
+    const { text, rewrites, mentions } = rewriteBody(ir.body, ir.bodyStartLine, relPath);
+    const tools = toolsForCapabilities(ir.capabilities);
+
+    const degradations = [...notes];
+    const omittedTools = [];
+    for (const pluginToken of ir.capabilities.pluginOnly) {
+      if (!PLUGIN_TOKEN_TO_CLAUDE_TOKEN[pluginToken]) {
+        omittedTools.push(pluginToken);
+      }
+    }
+
+    const sourceMode = doc.data.mode === undefined || doc.data.mode === null ? 'absent' : String(doc.data.mode);
+    if (sourceMode !== ir.mode) {
+      degradations.push(
+        `mode \`${sourceMode}\` normalised to \`${ir.mode}\` (Claude Code has no dual-mode agents)`,
+      );
+    }
+    if (ir.reasoningEffort !== undefined) {
+      degradations.push(`reasoning_effort \`${ir.reasoningEffort}\` has no Claude Code equivalent — omitted`);
+    }
+    if (ir.temperature !== undefined) {
+      degradations.push(`temperature \`${ir.temperature}\` has no Claude Code equivalent — omitted`);
+    }
+    if (ir.skills.length > 0) {
+      degradations.push(
+        `skills scope (${ir.skills.length} ids) is not expressible — all project skills are visible to every agent`,
+      );
+    }
+    const mcpServers = Object.keys(ir.mcp);
+    if (mcpServers.length > 0) {
+      const perTool = Object.entries(ir.mcp)
+        .map(([server, value]) => `${server}: ${value === 'all' ? 'all' : `${value.length} tool(s)`}`)
+        .join(', ');
+      degradations.push(
+        `mcp_tools allowlist (${perTool}) is not enforced by Claude Code — servers are declared in .mcp.json`,
+      );
+    }
+    if (ir.unknownKeys.length > 0) {
+      degradations.push(`unknown frontmatter keys kept aside: ${ir.unknownKeys.join(', ')}`);
+    }
+
+    files.set(
+      relPath,
+      serializeFrontmatter([
+        { key: 'name', value: ir.name },
+        { key: 'description', value: ir.description },
+        { key: 'tools', value: tools.join(', ') },
+      ]) + (text.startsWith('\n') ? text : `\n${text}`),
+    );
+
+    report.agents.push({
+      id,
+      sourceMode,
+      mode: ir.mode,
+      tools,
+      degradations,
+      omittedTools,
+      unknownKeys: ir.unknownKeys,
+      rewrites,
+      mentions,
+    });
+  }
+
+  for (const { ir: command, notes } of readCommands(path.join(sourceDir, 'commands'))) {
+    const relPath = `.claude/commands/${command.id}.md`;
+    const { text, rewrites, mentions } = rewriteBody(command.body, command.bodyStartLine, relPath);
+    const lead = command.agent
+      ? `> **Runs as:** \`${command.agent}\`\n`
+      : '> **Runs as:** _no target agent declared_\n';
+    files.set(
+      relPath,
+      serializeFrontmatter([{ key: 'description', value: command.description }]) +
+        (text.startsWith('\n') ? `\n${lead}${text}` : `\n${lead}\n${text}`),
+    );
+    report.commands.push({
+      id: command.id,
+      agent: command.agent,
+      unknownKeys: command.unknownKeys,
+      notes: [...notes],
+      rewrites: [...rewrites],
+      mentions: [...mentions],
+    });
+  }
+
+  for (const { ir: skill, raw, files: refFiles } of readSkills(path.join(sourceDir, 'src', 'skills'))) {
+    files.set(`.claude/skills/${skill.id}/SKILL.md`, raw);
+    for (const ref of refFiles) {
+      files.set(`.claude/skills/${skill.id}/${ref.relPath}`, ref.content);
+    }
+    report.skills.push({ id: skill.id, references: skill.references });
+  }
+
+  const instructions = readInstructions(path.join(sourceDir, 'src', 'instructions'));
+  report.instructions = instructions.map(({ file, title }) => ({ file, title }));
+  files.set('CLAUDE.md', renderClaudeMd(sourceDir, instructions));
+
+  files.set('.mcp.json', renderMcpJson());
+
+  const reportText = renderReport(report);
+  files.set('PORTABILITY.md', reportText);
+
+  return { files, report, reportText };
+}
+
+/**
+ * Concatenate the instruction files in alphabetical order with a heading per
+ * file. The instruction frontmatter is metadata for the OpenCode loader, so the
+ * body is what carries over.
+ *
+ * @param {string} sourceDir
+ * @param {{file: string, title: string, body: string}[]} instructions
+ * @returns {string}
+ */
+function renderClaudeMd(sourceDir, instructions) {
+  const parts = [
+    '# Pantheon — Claude Code port',
+    '',
+    `Generated by \`pantheon-port\` from \`${path.basename(sourceDir)}\`. Do not edit by hand: run the port instead.`,
+    '',
+    '## What changed',
+    '',
+    '- Agent definitions live in `.claude/agents/`, commands in `.claude/commands/`, skills in `.claude/skills/`.',
+    '- Delegation is `Agent`; shell access is `Bash`; plugin-only tools are dropped (see `PORTABILITY.md`).',
+    '- MCP servers are declared in `.mcp.json` and resolve through `${PANTHEON_MCP_DIR}`.',
+    '',
+    '---',
+    '',
+  ];
+  for (const instruction of instructions) {
+    parts.push(`## ${instruction.title}`, '', `<!-- source: src/instructions/${instruction.file} -->`, '');
+    parts.push(instruction.body.trimEnd(), '');
+  }
+  return parts.join('\n');
+}
+
+/** @returns {string} */
+function renderMcpJson() {
+  /** @type {Record<string, {type: string, command: string, args: string[]}>} */
+  const servers = {};
+  for (const server of MCP_SERVERS) {
+    servers[server.name] = {
+      type: 'stdio',
+      command: 'python3',
+      args: [`${MCP_DIR_PLACEHOLDER}/${server.file}`],
+    };
+  }
+  return `${JSON.stringify({ mcpServers: servers }, null, 2)}\n`;
+}

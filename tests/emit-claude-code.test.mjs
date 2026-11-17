@@ -1,0 +1,226 @@
+/**
+ * S2 — Claude Code emitter.
+ */
+
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { buildClaudeCode, toolsForCapabilities } from '../src/emit/claude-code.mjs';
+import { CLAUDE_TOOL_ALLOWLIST } from '../src/vocab/tables.mjs';
+import { parseDocument } from '../src/parse/frontmatter.mjs';
+import { AGENT_IDS, edgeSourceDir, requireRealSource, sourceDir } from './helpers.mjs';
+
+/** @type {{files: Map<string, string>, report: any, reportText: string}} */
+let built;
+
+function real() {
+  if (!built) {
+    requireRealSource();
+    built = buildClaudeCode(sourceDir);
+  }
+  return built;
+}
+
+/**
+ * @param {string} relPath
+ * @returns {import('../src/parse/frontmatter.mjs').FrontmatterDocument}
+ */
+function readGenerated(relPath, from = real()) {
+  const content = from.files.get(relPath);
+  assert.ok(content !== undefined, `missing generated file ${relPath}`);
+  return parseDocument(content, relPath);
+}
+
+test('emits one agent file per agent with a closed tools CSV', () => {
+  const { files } = real();
+  const agentPaths = [...files.keys()].filter((relPath) => relPath.startsWith('.claude/agents/'));
+  assert.equal(agentPaths.length, 14);
+  assert.deepEqual(
+    agentPaths.map((relPath) => path.basename(relPath, '.md')).sort(),
+    [...AGENT_IDS].sort(),
+  );
+
+  for (const relPath of agentPaths) {
+    const doc = readGenerated(relPath);
+    assert.deepEqual(Object.keys(doc.data), ['name', 'description', 'tools'], `${relPath}: key order`);
+    const tokens = String(doc.data.tools)
+      .split(',')
+      .map((token) => token.trim())
+      .filter((token) => token !== '');
+    for (const token of tokens) {
+      assert.ok(
+        CLAUDE_TOOL_ALLOWLIST.includes(token),
+        `${relPath}: token ${token} is outside the allowlist`,
+      );
+    }
+    assert.equal(new Set(tokens).size, tokens.length, `${relPath}: duplicate tool token`);
+  }
+});
+
+test('tools derive from capabilities, not from the source tool names', () => {
+  const { files } = real();
+  const apollo = readGenerated('.claude/agents/apollo.md');
+  assert.equal(apollo.data.tools, 'Read, Grep, Glob, WebFetch');
+
+  const zeus = readGenerated('.claude/agents/zeus.md');
+  assert.match(zeus.data.tools, /^Agent, Read/);
+  assert.match(zeus.data.tools, /AskUserQuestion/);
+  assert.doesNotMatch(zeus.data.tools, /Bash|Write|Edit/);
+
+  assert.deepEqual(
+    toolsForCapabilities({
+      fsRead: false,
+      fsWrite: false,
+      execShell: false,
+      netFetch: false,
+      delegate: [],
+      pluginOnly: [],
+    }),
+    [],
+  );
+});
+
+test('every agent keeps its body, minus the table rewrites', () => {
+  const { files, report } = real();
+  const rewritten = new Set(report.agents.filter((agent) => agent.rewrites.length > 0).map((agent) => agent.id));
+
+  for (const id of AGENT_IDS) {
+    const expected = parseDocument(
+      fs.readFileSync(path.join(sourceDir, 'src', 'agents', `${id}.md`), 'utf8'),
+      id,
+    );
+    const emitted = /** @type {string} */ (files.get(`.claude/agents/${id}.md`));
+    const body = emitted.slice(emitted.indexOf('\n---\n') + 5);
+
+    if (!rewritten.has(id)) {
+      assert.equal(body, expected.body, `${id}: body preserved verbatim`);
+      continue;
+    }
+
+    // Only the closed rewrite table may touch the body.
+    assert.equal(
+      body.replace(/`Task\(/g, '`task(').replace(/`Task`/g, '`task`').replace(/`Bash`/g, '`execute`'),
+      expected.body,
+      `${id}: only table rewrites changed the body`,
+    );
+  }
+});
+
+test('skills are copied verbatim, references included', () => {
+  const { files, report } = real();
+  assert.equal(report.skills.length, 25);
+
+  const skillFiles = [...files.keys()].filter((relPath) => relPath.startsWith('.claude/skills/'));
+  const skillDocs = skillFiles.filter((relPath) => relPath.endsWith('/SKILL.md'));
+  assert.equal(skillDocs.length, 25);
+
+  const tdd = '.claude/skills/tdd-with-agents/SKILL.md';
+  assert.equal(
+    files.get(tdd),
+    fs.readFileSync(path.join(sourceDir, 'src/skills/tdd-with-agents/SKILL.md'), 'utf8'),
+  );
+
+  const sourceRefs = [];
+  for (const skill of report.skills) {
+    for (const ref of skill.references) {
+      sourceRefs.push(`.claude/skills/${skill.id}/references/${ref}`);
+    }
+  }
+  const generatedRefs = skillFiles.filter((relPath) => relPath.includes('/references/'));
+  assert.deepEqual(generatedRefs.sort(), sourceRefs.sort());
+  assert.ok(generatedRefs.length > 0);
+  assert.ok(files.has('.claude/skills/tdd-with-agents/references/testing-by-layer.md'));
+});
+
+test('commands drop the agent key and restate it in the body', () => {
+  const { files, report } = real();
+  assert.equal(report.commands.length, 8);
+
+  const doc = readGenerated('.claude/commands/pantheon-audit.md');
+  assert.deepEqual(Object.keys(doc.data), ['description']);
+  assert.match(doc.body, /^>\s\*\*Runs as:\*\* `zeus`/m);
+  assert.match(doc.body, /# \/pantheon-audit/);
+
+  const focus = readGenerated('.claude/commands/pantheon-focus.md');
+  assert.match(focus.body, /`zeus`/);
+  assert.ok(!focus.body.includes('agent: zeus'));
+});
+
+test('CLAUDE.md concatenates the 11 instructions in alphabetical order', () => {
+  const { files } = real();
+  const claudeMd = files.get('CLAUDE.md');
+  assert.equal(typeof claudeMd, 'string');
+
+  const headings = [...claudeMd.matchAll(/<!-- source: src\/instructions\/(.+?) -->/g)].map((m) => m[1]);
+  assert.equal(headings.length, 11);
+  assert.deepEqual(headings, [...headings].sort());
+
+  const expectedFiles = fs
+    .readdirSync(path.join(sourceDir, 'src', 'instructions'))
+    .filter((file) => file.endsWith('.md'))
+    .sort();
+  assert.deepEqual(headings, expectedFiles);
+});
+
+test('.mcp.json declares the five servers with the placeholder path', () => {
+  const { files } = real();
+  const json = JSON.parse(/** @type {string} */ (files.get('.mcp.json')));
+  assert.deepEqual(Object.keys(json.mcpServers).sort(), [
+    'pantheon-code-mode',
+    'pantheon-memory',
+    'pantheon-persistence',
+    'pantheon-resources',
+    'pantheon-vision',
+  ]);
+  for (const [name, server] of Object.entries(json.mcpServers)) {
+    assert.equal(server.type, 'stdio', `${name}: type`);
+    assert.equal(server.command, 'python3', `${name}: command`);
+    assert.match(server.args[0], /^\$\{PANTHEON_MCP_DIR\}\/[a-z_]+\.py$/, `${name}: placeholder path`);
+  }
+});
+
+test('PORTABILITY.md reports degradations, rewrites and untokenised capabilities', () => {
+  const { reportText } = real();
+  assert.match(reportText, /## a\) Degraded features, by agent/);
+  assert.match(reportText, /## b\) Vocabulary rewritten in bodies/);
+  assert.match(reportText, /## c\) Capabilities with no target token/);
+  assert.match(reportText, /reasoning_effort `medium`/);
+  assert.match(reportText, /temperature `0\.3`/);
+  assert.match(reportText, /todowrite/);
+  assert.match(reportText, /PANTHEON_MCP_DIR/);
+  assert.doesNotMatch(reportText, /\d{4}-\d{2}-\d{2}T\d{2}:/, 'no timestamps: idempotency');
+});
+
+test('vocabulary rewrite fires on tool syntax only', () => {
+  const edge = buildClaudeCode(edgeSourceDir);
+  const zeus = real().files.get('.claude/agents/zeus.md');
+  assert.ok(zeus.includes('Task(..., background: true)'), 'delegation call rewritten');
+  assert.ok(zeus.includes('`todowrite`'), 'prose tool mention preserved');
+
+  const edgeDoc = readGenerated('.claude/agents/edge-b.md', edge);
+  assert.match(edgeDoc.body, /`Task\(\.\.\.\)`/);
+  assert.match(edgeDoc.body, /`Bash`/, '`execute` code span rewritten to Bash');
+  assert.doesNotMatch(edgeDoc.body, /`task\(/);
+  assert.doesNotMatch(edgeDoc.body, /`execute`/);
+});
+
+test('edge fixture: unknown permissions never reach the tools CSV', () => {
+  const edge = buildClaudeCode(edgeSourceDir);
+  const doc = readGenerated('.claude/agents/edge-b.md', edge);
+  assert.deepEqual(Object.keys(doc.data), ['name', 'description', 'tools']);
+  const tokens = String(doc.data.tools).split(', ').filter(Boolean);
+  assert.deepEqual(tokens, ['Agent', 'Read', 'Grep', 'Glob', 'Bash']);
+  assert.ok(!String(doc.data.tools).includes('mystery'));
+
+  const report = edge.reportText;
+  assert.match(report, /mystery_tool/);
+  assert.match(report, /another_mystery/);
+  assert.match(report, /pattern map/);
+});
+
+test('edge fixture: agent without permission map yields an empty tools list', () => {
+  const edge = buildClaudeCode(edgeSourceDir);
+  const doc = readGenerated('.claude/agents/edge-a.md', edge);
+  assert.equal(doc.data.tools, '');
+});

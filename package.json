@@ -1,0 +1,23 @@
+{
+  "name": "pantheon-port",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Compiler that ports the pantheon-opencode agent pack to the Claude Code layout.",
+  "main": "bin/port.mjs",
+  "bin": {
+    "pantheon-port": "bin/port.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "test:quick": "node --test tests/*.test.mjs",
+    "check": "node bin/port.mjs --source .sources/pantheon-opencode --out dist/claude-code --check",
+    "port": "node bin/port.mjs --source .sources/pantheon-opencode --out dist/claude-code --report"
+  },
+  "dependencies": {
+    "js-yaml": "^4.3.2"
+  }
+}

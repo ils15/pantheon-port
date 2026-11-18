@@ -733,12 +733,29 @@ test('PORTABILITY.md never claims enforced-agent: the agent layer is declared-un
   assert.match(reportText, /Se os 14 agentes não aparecerem/);
   assert.match(reportText, /o contrato de frontmatter estava errado/);
 
+  // The pending-proof reservation is part of the report, in both places: the
+  // status table and the closing paragraph of "Como provar".
+  assert.match(
+    reportText,
+    /\| Antigravity \| `\.agents\/hooks\.json` \(deny em `run_command`\/escrita\) \| \*\*enforced-global pendente de prova\*\* \(passo 6\) \|/,
+  );
+  assert.match(reportText, /claim pending proof\*\*: only after step 6/);
+  assert.match(reportText, /`enforced-global` \*\*somente depois\*\* do passo 6/);
+
+  // `declared-unverified` names both declared per-agent lists, not `tools[]` only.
+  assert.match(reportText, /`tools\[\]`, `skills\[\]`, `commandExecutionPolicy`/);
+  assert.match(reportText, /`tools\[\]` e `skills\[\]` permanecem `declared-unverified`/);
+
   // The generated file, not just the in-memory report.
   const out = tempDir();
   assert.equal(run(['--source', sourceDir, '--out', out, '--target', 'antigravity']).exitCode, 0);
   const onDisk = fs.readFileSync(path.join(out, 'PORTABILITY.md'), 'utf8');
   assert.doesNotMatch(onDisk, /enforced-agent/);
   assert.match(onDisk, /## Como provar/);
+  assert.match(onDisk, /\*\*enforced-global pendente de prova\*\* \(passo 6\)/, 'status table carries the reservation');
+  assert.match(onDisk, /claim pending proof\*\*: only after step 6/, 'status vocabulary carries it too');
+  assert.match(onDisk, /`enforced-global` \*\*somente depois\*\* do passo 6/, '"Como provar" carries it too');
+  assert.match(onDisk, /`tools\[\]` e `skills\[\]` permanecem `declared-unverified`/);
 });
 
 test('antigravity/README.md documents the placeholder and the generate → setup → use order', () => {
@@ -883,6 +900,11 @@ test('PORTABILITY.md states the agent layer, the global-only hook and the status
   const { reportText, report } = real();
 
   assert.match(reportText, /## Garantias e não-garantias/);
+  assert.match(
+    reportText,
+    /\| Antigravity \| `\.agents\/hooks\.json` \(deny em `run_command`\/escrita\) \| \*\*enforced-global pendente de prova\*\* \(passo 6\) \|/,
+  );
+  assert.doesNotMatch(reportText, /aplicada pelo host quando o host a suporta/, 'no tautological qualifier');
   assert.match(reportText, /Restrição por especialista é \*\*declarada, não verificada no app\*\*/);
   assert.match(reportText, /não carrega identidade de agente/);
   assert.match(reportText, /## a\) Enforcement status vocabulary/);

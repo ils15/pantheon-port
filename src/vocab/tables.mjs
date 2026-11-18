@@ -342,6 +342,54 @@ export const DEFAULT_ENFORCEMENT = Object.freeze({
   binding: null,
 });
 
+/**
+ * Global policy surface per target, as this bundle can state it. One row per
+ * target, and the `state` column carries exactly the evidence there is:
+ *
+ * - Claude Code: the emitted `.claude/settings.json` deny list is an artefact
+ *   the host applies without knowing the agent.
+ * - Antigravity: `.agents/hooks.json` is emitted and its stdout contract is
+ *   documented, but the host running the hook is **not observed** until step 6
+ *   of "Como provar" — so the claim is pending proof, never stated as fact.
+ * - Codex: `sandbox_mode`/`approval_policy` are documented settings this port
+ *   does not emit, and non-managed hooks require trust; not observed.
+ * - zcode: allow/ask/deny lives in the host config this port does not emit, and
+ *   a project-scope `hooks` block is ignored; not observed.
+ * - Cline: no hook surface, so no global policy exists in the bundle.
+ *
+ * Every report renders this table instead of a single blanket sentence.
+ *
+ * @type {readonly {target: string, surface: string, state: string}[]}
+ */
+export const GLOBAL_POLICY_BY_TARGET = Object.freeze([
+  Object.freeze({
+    target: 'Claude Code',
+    surface: '`.claude/settings.json` deny list',
+    state: '**enforced-global** (artefato emitido)',
+  }),
+  Object.freeze({
+    target: 'Antigravity',
+    surface: '`.agents/hooks.json` (deny em `run_command`/escrita)',
+    state: '**enforced-global pendente de prova** (passo 6)',
+  }),
+  Object.freeze({
+    target: 'Codex',
+    surface: '`sandbox_mode`/`approval_policy` documentados; hooks exigem trust',
+    state: '**não observado**',
+  }),
+  Object.freeze({
+    target: 'zcode',
+    surface: 'allow/ask/deny na config; hooks de projeto ignorados',
+    state: '**não observado**',
+  }),
+  Object.freeze({
+    target: 'Cline',
+    surface: 'sem superfície',
+    state: '**inexistente**',
+  }),
+]);
+
+
 
 /**
  * Closed body-rewrite table. A rule fires only on syntax that unambiguously

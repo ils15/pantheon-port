@@ -167,6 +167,20 @@ test('--platform win32 --print renders Scripts/python.exe and the USERPROFILE ho
   assert.doesNotMatch(printed.stderr, new RegExp(os.homedir()), 'os.homedir() is not consulted on win32');
 });
 
+test('--platform win32 falls back to the host home and warns when no Windows home is set', () => {
+  const root = makeBundle();
+  const env = { ...envFor(root, 'win32'), USERPROFILE: '', HOMEDRIVE: '', HOMEPATH: '' };
+
+  const printed = runInstaller(root, ['--platform', 'win32', '--print'], env);
+  assert.equal(printed.status, 0, printed.stderr);
+  assert.match(
+    printed.stderr,
+    /USERPROFILE and HOMEDRIVE\/HOMEPATH are both empty; falling back to the host home directory/,
+    'the fallback is announced, not silent',
+  );
+  assert.ok(printed.stderr.includes(`user home ${env.HOME}`), 'the host home is what the warning announced');
+});
+
 test('--print writes nothing in either platform', () => {
   const root = makeBundle({ mcp: true });
   for (const platform of ['posix', 'win32']) {

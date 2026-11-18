@@ -250,8 +250,6 @@ adicionada.
 quatro self-tests de guard; `--print` posix e `--platform win32 --print` a partir de
 `dist/antigravity/install/setup.mjs`. Resultados em `evidence/run-2026-11-18.log`.
 
-## Amendments
-
 ### A1 — 2026-11-18 — `.gitignore` passa a versionar `.pantheon/deepwork/**`
 
 **Motivo:** o estado do deepwork (`PLAN.md`, `status.json`) e os logs de evidência

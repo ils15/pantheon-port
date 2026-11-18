@@ -30,10 +30,20 @@ its host limits and the loading model are in
 
 ## O que este port garante
 
-1. A política global de tools e caminhos é aplicada pelo host quando o host a suporta.
-2. O bundle **declara** um allowlist `tools:` por agente, e ele só sabe expressar a remoção de uma ferramenta **inteira**: escopo de caminho não é expressável. A aplicação dessa declaração pelo host **não foi verificada** em nenhum alvo — status `declared-unverified` até a prova no app.
-3. Restrição por especialista que dependa de caminho, ou da identidade do agente na chamada de ferramenta, é **convenção de prompt**: nenhum alvo expõe a identidade do agente na chamada de ferramenta.
-4. Gates de aprovação humana são processo de trabalho, não permissão de ferramenta — o port não os impõe.
+A política global de tools e caminhos **não é uma garantia única**: o estado de
+cada alvo é o que esta tabela registra, e nada além dela.
+
+| alvo | política global | estado |
+|---|---|---|
+| Claude Code | `.claude/settings.json` deny list | **enforced-global** (artefato emitido) |
+| Antigravity | `.agents/hooks.json` (deny em `run_command`/escrita) | **enforced-global pendente de prova** (passo 6) |
+| Codex | `sandbox_mode`/`approval_policy` documentados; hooks exigem trust | **não observado** |
+| zcode | allow/ask/deny na config; hooks de projeto ignorados | **não observado** |
+| Cline | sem superfície | **inexistente** |
+
+1. O bundle **declara** um allowlist `tools:` por agente, e ele só sabe expressar a remoção de uma ferramenta **inteira**: escopo de caminho não é expressável. A aplicação dessa declaração pelo host **não foi verificada** em nenhum alvo — status `declared-unverified` até a prova no app.
+2. Restrição por especialista que dependa de caminho, ou da identidade do agente na chamada de ferramenta, é **convenção de prompt**: nenhum alvo expõe a identidade do agente na chamada de ferramenta.
+3. Gates de aprovação humana são processo de trabalho, não permissão de ferramenta — o port não os impõe.
 
 A matriz de especialistas do Pantheon **não** é reproduzida como enforcement em
 nenhum dos cinco alvos. O hook por agente que o bundle emite é **instrumentação**:
@@ -109,8 +119,10 @@ check that always fails is a check people learn to ignore. `--check` therefore
 validates those files **structurally**.
 
 `--platform win32` on a POSIX host is **render-only**: it produces the Windows
-paths (and asserts the Windows home) so the table is testable everywhere, but a
-bundle rendered that way is not executable on that host — install it on Windows.
+paths and **warns** when `USERPROFILE` and `HOMEDRIVE`+`HOMEPATH` are both empty,
+falling back to the host home directory (the installer writes that fallback
+warning to stderr). A bundle rendered that way is not executable on that host —
+install it on Windows.
 
 For `.mcp.json`:
 

@@ -9,7 +9,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { buildCline } from '../src/emit/cline.mjs';
 import { buildIr } from '../src/ir/build.mjs';
-import { run } from '../src/cli.mjs';
+import { installerNotice, run } from '../src/cli.mjs';
 import { parseDocument } from '../src/parse/frontmatter.mjs';
 import {
   CHARS_PER_TOKEN_ESTIMATE,
@@ -127,6 +127,8 @@ test('PORTABILITY.md records the three absences and the measured cost', () => {
   assert.match(reportText, /no allowlist exists in the target/);
   assert.match(reportText, /no per-agent model routing/);
   assert.match(reportText, /## Garantias e não-garantias/);
+  assert.match(reportText, /\| Cline \| sem superfície \| \*\*inexistente\*\* \|/);
+  assert.doesNotMatch(reportText, /aplicada pelo host quando o host a suporta/, 'no tautological qualifier');
   assert.match(reportText, /Restrição por especialista é \*\*convenção de prompt\*\*/);
   assert.match(reportText, /every per-agent rule in this/);
   assert.match(reportText, /bundle is `prose-only`/);
@@ -241,6 +243,19 @@ test('the CLI states that Cline ships no installer', () => {
   const checked = run(['--source', sourceDir, '--out', out, '--target', 'cline', '--check']);
   assert.equal(checked.exitCode, 0, checked.stderr);
   assert.match(checked.stdout, /cline ships no installer/, '--check says it too');
+});
+
+test('the no-installer notice follows the emitted tree, not the target name', () => {
+  // No install/ entry: the notice is emitted.
+  assert.match(installerNotice(real().files, 'cline'), /^cline ships no installer: its rules are plain files with nothing to resolve\n$/);
+
+  // An installer re-introduced at the documented path: no notice.
+  const withInstaller = new Map(real().files);
+  withInstaller.set('install/setup.mjs', '#!/usr/bin/env node\n');
+  assert.equal(installerNotice(withInstaller, 'cline'), '');
+
+  // Any other install/ entry counts too: the notice names the absence of the tree.
+  assert.equal(installerNotice(new Map([['install/wrapper.sh', '#!/bin/sh\n']]), 'cline'), '');
 });
 
 test('the Cline bundle carries no secret and no credential-shaped value', () => {

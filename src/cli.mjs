@@ -297,6 +297,22 @@ function summarise(target, report) {
 }
 
 /**
+ * The absence of an installer is derived from the emitted file map, not from the
+ * target name: a bundle that gains `install/setup.mjs` again (or any other
+ * `install/` entry) would otherwise still announce that it ships none.
+ *
+ * @param {Map<string, string>} files
+ * @param {string} target
+ * @returns {string} notice line including its newline, or an empty string
+ */
+export function installerNotice(files, target) {
+  for (const relPath of files.keys()) {
+    if (relPath.startsWith('install/')) return '';
+  }
+  return `${target} ships no installer: its rules are plain files with nothing to resolve\n`;
+}
+
+/**
  * @param {string[]} argv
  * @returns {{exitCode: number, stdout: string, stderr: string}}
  */
@@ -327,11 +343,9 @@ export function run(argv) {
   const { files, report, reportText } = built;
   const warningText = built.warnings && built.warnings.length > 0 ? `${built.warnings.join('\n')}\n` : '';
   // Cline has no placeholder and no interpreter to discover, so it ships no
-  // installer. Say it out loud instead of leaving its absence to be discovered.
-  const noticeText =
-    options.target === 'cline'
-      ? 'cline ships no installer: its rules are plain files with nothing to resolve\n'
-      : '';
+  // installer. Derive that from the emitted tree instead of trusting the target
+  // name: a re-introduced `install/` entry silently disproves the notice.
+  const noticeText = installerNotice(files, options.target);
   const reportBlock = options.report ? reportText : '';
 
   if (options.check) {

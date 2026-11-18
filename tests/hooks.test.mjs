@@ -205,6 +205,11 @@ test('PORTABILITY.md grades the rule status of all 14 agents', () => {
   assert.match(reportText, /never observed in a real session/);
   assert.doesNotMatch(reportText, /enforced-by-hook/, 'the false claim is gone');
   assert.match(reportText, /## Garantias e não-garantias/);
+  assert.match(
+    reportText,
+    /\| Claude Code \| `\.claude\/settings\.json` deny list \| \*\*enforced-global\*\* \(artefato emitido\) \|/,
+  );
+  assert.doesNotMatch(reportText, /aplicada pelo host quando o host a suporta/, 'no tautological qualifier');
   assert.match(reportText, /Restrição por especialista é \*\*convenção de prompt\*\*/);
   assert.match(reportText, /o port não os impõe/);
 

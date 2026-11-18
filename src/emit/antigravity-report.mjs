@@ -27,6 +27,7 @@
  */
 
 import { ANTIGRAVITY_RULE_DIR, CHARS_PER_TOKEN_ESTIMATE, ENFORCEMENT_STATUSES } from '../vocab/tables.mjs';
+import { globalPolicyTableLines } from './global-policy.mjs';
 
 /**
  * @param {string} token
@@ -72,10 +73,16 @@ export function renderAntigravityReport(report) {
 
   push('## Garantias e não-garantias');
   push();
-  push('1. A política global de tools e caminhos é **declarada** pelo hook `PreToolUse` emitido em `.agents/hooks.json`; `decision: deny` em stdout é contrato documentado, mas a execução do hook pelo host **não foi observada** — ver passo 6 de “Como provar”.');
-  push('2. Restrição por especialista é **declarada, não verificada no app**: cada `.agents/agents/<name>.md` declara `tools[]`, `commandExecutionPolicy`, `mainAgent` e `subagent`; o contrato está documentado em `antigravity.google/docs/subagents`, mas a aplicação no app 2.32.2 **não foi observada** até a fase F2. Status: `declared-unverified` — ver “Como provar”.');
-  push('3. O hook cobre **apenas** a política global: o payload de `PreToolUse` não carrega identidade de agente, então nenhuma regra por especialista é derivada dele.');
-  push('4. Gates de aprovação humana são processo de trabalho, não permissão de ferramenta — o port não os impõe.');
+  push('A política global de tools e caminhos **não é uma garantia única**: o estado');
+  push('de cada alvo é o que esta tabela registra, e nada além dela. Neste alvo o hook');
+  push('`PreToolUse` é emitido e seu contrato de stdout é documentado, mas a execução');
+  push('pelo host **não foi observada** — ver passo 6 de “Como provar”.');
+  push();
+  for (const line of globalPolicyTableLines()) push(line);
+  push();
+  push('1. Restrição por especialista é **declarada, não verificada no app**: cada `.agents/agents/<name>.md` declara `tools[]`, `skills[]`, `commandExecutionPolicy`, `mainAgent` e `subagent`; o contrato está documentado em `antigravity.google/docs/subagents`, mas a aplicação no app 2.32.2 **não foi observada** até a fase F2. Status: `declared-unverified` — ver “Como provar”.');
+  push('2. O hook cobre **apenas** a política global: o payload de `PreToolUse` não carrega identidade de agente, então nenhuma regra por especialista é derivada dele.');
+  push('3. Gates de aprovação humana são processo de trabalho, não permissão de ferramenta — o port não os impõe.');
   push();
 
   push('## Summary');
@@ -103,7 +110,7 @@ export function renderAntigravityReport(report) {
   push('| Status | Meaning | Where it applies here |');
   push('|---|---|---|');
   push(
-    '| `declared-unverified` | o artefato declara a restrição e o contrato está documentado em `antigravity.google/docs/subagents`, mas a aplicação no app 2.32.2 **não foi observada** até F2 — aplicação não verificada | every `.agents/agents/<name>.md`: `tools[]`, `commandExecutionPolicy`, `mainAgent` e `subagent` são declarados por agente; se o host os aplica não está provado |',
+    '| `declared-unverified` | o artefato declara a restrição e o contrato está documentado em `antigravity.google/docs/subagents`, mas a aplicação no app 2.32.2 **não foi observada** até F2 — aplicação não verificada | every `.agents/agents/<name>.md`: `tools[]`, `skills[]`, `commandExecutionPolicy`, `mainAgent` e `subagent` são declarados por agente; se o host os aplica não está provado |',
   );
   push(
     '| `enforced-global` | the host applies the rule without knowing which agent made the call | `.agents/hooks.json` + `.agents/hooks/guard-antigravity.mjs`: `rm -rf`, `sudo`/`doas`, `git push --force`, protected write paths and writes outside `workspacePaths` — **claim pending proof**: only after step 6 of “Como provar” observes the host running the hook; until then the status is `instrumented` |',

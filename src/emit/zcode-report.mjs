@@ -13,6 +13,7 @@
  */
 
 import { CHARS_PER_TOKEN_ESTIMATE, MCP_EXCLUDED_SERVERS, ZCODE_HOOK_MATCHER } from '../vocab/tables.mjs';
+import { globalPolicyTableLines } from './global-policy.mjs';
 
 /**
  * @param {string} token
@@ -46,10 +47,14 @@ export function renderZcodeReport(report) {
 
   push('## Garantias e não-garantias');
   push();
-  push('1. A política global de tools e caminhos é aplicada pelo host quando o host a suporta.');
-  push('2. O allowlist `tools:` de `agents/<name>.md` é **declarado**, mas só sabe remover uma ferramenta **inteira**: escopo de caminho não é expressável. A aplicação pelo host **não foi verificada** — status `allowlist-only`, aplicação `declared-unverified`.');
-  push('3. Restrição por especialista que dependa de caminho, ou da identidade do agente na chamada de ferramenta, é **convenção de prompt**: nenhum alvo expõe a identidade do agente na chamada de ferramenta, então não há como aplicá-la tecnicamente.');
-  push('4. Gates de aprovação humana são processo de trabalho, não permissão de ferramenta — o port não os impõe.');
+  push('A política global de tools e caminhos **não é uma garantia única**: o estado');
+  push('de cada alvo é o que esta tabela registra, e nada além dela.');
+  push();
+  for (const line of globalPolicyTableLines()) push(line);
+  push();
+  push('1. O allowlist `tools:` de `agents/<name>.md` é **declarado**, mas só sabe remover uma ferramenta **inteira**: escopo de caminho não é expressável. A aplicação pelo host **não foi verificada** — status `allowlist-only`, aplicação `declared-unverified`.');
+  push('2. Restrição por especialista que dependa de caminho, ou da identidade do agente na chamada de ferramenta, é **convenção de prompt**: nenhum alvo expõe a identidade do agente na chamada de ferramenta, então não há como aplicá-la tecnicamente.');
+  push('3. Gates de aprovação humana são processo de trabalho, não permissão de ferramenta — o port não os impõe.');
   push();
 
   push('## Summary');
@@ -75,7 +80,7 @@ export function renderZcodeReport(report) {
     '| one artifact per agent (`mode`, `permission`, `tools`) | one `agents/<name>.md` per agent, installed at **user scope** | the file shape exists, so each persona keeps its own prompt and its own `tools` allowlist; what it cannot carry is a project-scope location — see §c |',
   );
   push(
-    '| per-agent `tools` allowlist | `tools:` in `agents/<name>.md`, built from the confirmed tool names | the list is exhaustive in this target, so a persona without `Write`/`Edit` really loses them. It is a whole-tool grant, never a path scope |',
+    '| per-agent `tools` allowlist | `tools:` in `agents/<name>.md`, built from the confirmed tool names | the list is documented by the host as exhaustive, so a persona without `Write`/`Edit` loses them **in the documented contract — not observed**. It is a whole-tool grant, never a path scope |',
   );
   push(
     '| scoped path grants (`write: {"*": deny, ".pantheon/**": allow}`) | not expressible | a `tools` list removes a **whole tool** from a persona — it cannot grant `Write` inside one directory and deny it elsewhere. Path scope is `prose-only` outside the hook |',
@@ -415,8 +420,9 @@ export function renderZcodeReport(report) {
   push('- **`WebSearch` / `TodoWrite` are never granted.** No source capability maps to');
   push('  them; the host’s own built-ins get them from the session, not from this list.');
   push();
-  push('A custom list is exhaustive, so an emitted list is a real restriction — not a');
-  push('hint. That is why it is emitted for a capability and never for a name the');
+  push('A custom list is documented as exhaustive, so an emitted list is a documented');
+  push('restriction — not a hint — with application in the host **not observed**.');
+  push('That is why it is emitted for a capability and never for a name the');
   push('sources did not confirm.');
   push();
 

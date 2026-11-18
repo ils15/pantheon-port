@@ -19,6 +19,7 @@
 
 import { CODEX_AGENTS_MD_MAX_BYTES, MCP_EXCLUDED_SERVERS } from '../vocab/tables.mjs';
 import { CODEX_HOOK_MATCHER, CODEX_PENDING_BINDING } from './codex-config.mjs';
+import { globalPolicyTableLines } from './global-policy.mjs';
 
 /**
  * @param {string} token
@@ -53,9 +54,13 @@ export function renderCodexReport(report) {
 
   push('## Garantias e não-garantias');
   push();
-  push('1. A política global de tools e caminhos é aplicada pelo host quando o host a suporta.');
-  push('2. Restrição por especialista é **convenção de prompt**: nenhum alvo expõe a identidade do agente na chamada de ferramenta, então não há como aplicá-la tecnicamente.');
-  push('3. Gates de aprovação humana são processo de trabalho, não permissão de ferramenta — o port não os impõe.');
+  push('A política global de tools e caminhos **não é uma garantia única**: o estado');
+  push('de cada alvo é o que esta tabela registra, e nada além dela.');
+  push();
+  for (const line of globalPolicyTableLines()) push(line);
+  push();
+  push('1. Restrição por especialista é **convenção de prompt**: nenhum alvo expõe a identidade do agente na chamada de ferramenta, então não há como aplicá-la tecnicamente.');
+  push('2. Gates de aprovação humana são processo de trabalho, não permissão de ferramenta — o port não os impõe.');
   push();
 
   push('## Summary');

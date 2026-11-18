@@ -11,6 +11,7 @@
 
 import { CHARS_PER_TOKEN_ESTIMATE, CLINE_CONTEXT_WARN_CHARS } from '../vocab/tables.mjs';
 import { estimateTokens } from './context-cost.mjs';
+import { globalPolicyTableLines } from './global-policy.mjs';
 
 // Re-exported for callers that already imported it from here; the formula lives
 // in `./context-cost.mjs` because the zcode report measures against it too.
@@ -49,9 +50,13 @@ export function renderClineReport(report) {
 
   push('## Garantias e não-garantias');
   push();
-  push('1. A política global de tools e caminhos é aplicada pelo host quando o host a suporta.');
-  push('2. Restrição por especialista é **convenção de prompt**: nenhum alvo expõe a identidade do agente na chamada de ferramenta, então não há como aplicá-la tecnicamente.');
-  push('3. Gates de aprovação humana são processo de trabalho, não permissão de ferramenta — o port não os impõe.');
+  push('A política global de tools e caminhos **não é uma garantia única**: o estado');
+  push('de cada alvo é o que esta tabela registra, e nada além dela.');
+  push();
+  for (const line of globalPolicyTableLines()) push(line);
+  push();
+  push('1. Restrição por especialista é **convenção de prompt**: nenhum alvo expõe a identidade do agente na chamada de ferramenta, então não há como aplicá-la tecnicamente.');
+  push('2. Gates de aprovação humana são processo de trabalho, não permissão de ferramenta — o port não os impõe.');
   push();
 
   push('## Summary');

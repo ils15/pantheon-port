@@ -637,6 +637,13 @@ test('PORTABILITY.md records the measured cost, the user-level scope and the omi
   const { reportText, report } = real();
 
   assert.match(reportText, /## Garantias e não-garantias/);
+  assert.match(
+    reportText,
+    /\| zcode \| allow\/ask\/deny na config; hooks de projeto ignorados \| \*\*não observado\*\* \|/,
+  );
+  assert.doesNotMatch(reportText, /aplicada pelo host quando o host a suporta/, 'no tautological qualifier');
+  assert.match(reportText, /the list is documented by the host as exhaustive/);
+  assert.match(reportText, /documented\s+restriction — not a hint — with application in the host \*\*not observed\*\*/);
   assert.match(reportText, /Restrição por especialista[^\n]*é \*\*convenção de prompt\*\*/);
   assert.match(reportText, /## b\) `AGENTS\.md` cost, measured/);
   assert.match(reportText, new RegExp(`\\| \\*\\*\`AGENTS\\.md\` total\\*\\* \\| \\*\\*${report.agentsMd.chars}\\*\\* \\|`));

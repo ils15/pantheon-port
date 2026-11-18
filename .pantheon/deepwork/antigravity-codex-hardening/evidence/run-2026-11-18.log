@@ -331,3 +331,75 @@ setup: user home C:/Users/example
 # -- .gitignore: exceção para .pantheon/deepwork/** registrada em PLAN.md ## Amendments A1
 #
 # Nenhuma observação de host foi feita nesta rodada: F2 continua pending.
+
+# ============================================================================
+# F4 — rodada 3 (R-1..R-7). Data: 2026-11-18T08:22:44-03:00
+# Escopo: nenhuma afirmação maior que a evidência; onde só há documentação, o
+# texto diz "documentado, não observado". Sem mudança no instalador.
+# ============================================================================
+#
+# -- testes completos:
+# node --test tests/*.test.mjs
+#   tests 184 / pass 184 / fail 0 / duration_ms 977.5   (rodada 2: 182)
+#   +1 caso: tests/cline.test.mjs "the no-installer notice follows the emitted tree"
+#   +1 caso: tests/installer.test.mjs fallback de home win32 com aviso
+#
+# -- build dos 5:
+#   claude-code 120, cline 64, codex 112, zcode 118, antigravity 131 arquivos
+#   cline: "cline ships no installer: its rules are plain files with nothing to resolve"
+#
+# -- --check dos 5: no drift 120 / 64 / 112 / 118 / 131 (todos exit=0)
+#
+# -- 4 self-tests de guard: 58 / 21 / 25 / 28 passed, 0 failed (exit=0)
+#
+# -- R-1: README.md 111-117
+# grep -rn "asserts the Windows home" README.md dist/ src/   -> exit=1 (zero)
+# node dist/antigravity/install/setup.mjs --platform win32 --print  (stderr)
+#   setup: USERPROFILE and HOMEDRIVE/HOMEPATH are both empty; falling back to the host home directory
+#   setup: platform win32
+#   (--print só renderiza; comportamento do instalador intocado)
+#
+# -- R-2: tabela por alvo
+# Fonte única: src/vocab/tables.mjs -> GLOBAL_POLICY_BY_TARGET
+# Renderizador único: src/emit/global-policy.mjs -> globalPolicyTableLines()
+# Consumidores: src/emit/report.mjs + cline/codex/zcode/antigravity-report.mjs
+# Replicada em README.md e nos cinco dist/*/PORTABILITY.md, idêntica:
+#   | Claude Code | .claude/settings.json deny list | **enforced-global** (artefato emitido) |
+#   | Antigravity | .agents/hooks.json (deny em run_command/escrita) | **enforced-global pendente de prova** (passo 6) |
+#   | Codex | sandbox_mode/approval_policy documentados; hooks exigem trust | **não observado** |
+#   | zcode | allow/ask/deny na config; hooks de projeto ignorados | **não observado** |
+#   | Cline | sem superfície | **inexistente** |
+# grep -rn "aplicada pelo host quando o host a suporta" README.md dist/ src/ -> exit=1 (zero)
+#
+# -- R-3: docs/research/2026-11-18-antigravity-codex.md linha A9
+# https://antigravity.google/docs/subagents (acesso 2026-11-18), tabela
+# "Frontmatter configuration (YAML)": tools = "Explicit list of tools permitted
+# for this subagent (for example, view_file, replace_file_content, grep_search,
+# run_command)"; commandExecutionPolicy = "Auto-execution policy for shell
+# commands (off, auto, eager, sandbox)"; skills/plugins = "Skill paths ... or
+# plugin dependencies". Trecho reproduzido: as frases "documented to apply" e
+# "documentados" permanecem; a aplicação segue não observada até F2.
+#
+# -- R-4: zcode-report §a e §h qualificados
+#   "the list is documented by the host as exhaustive ... in the documented
+#    contract — not observed"
+#   "documented restriction — not a hint — with application in the host **not observed**"
+#
+# -- R-5: aviso do Cline derivado dos arquivos
+# src/cli.mjs -> installerNotice(files, target): qualquer entrada em install/ zera o aviso.
+# Teste injeta install/setup.mjs e install/wrapper.sh: aviso vazio; bundle real: aviso presente.
+#
+# -- R-6: ressalva do Antigravity travada
+# tests/antigravity.test.mjs (reportText + PORTABILITY.md em disco):
+#   | Antigravity | ... | **enforced-global pendente de prova** (passo 6) |
+#   "claim pending proof: only after step 6"   (tabela de status)
+#   "enforced-global **somente depois** do passo 6"   ("Como provar")
+#   "`tools[]`, `skills[]`, `commandExecutionPolicy`" e
+#   "`tools[]` e `skills[]` permanecem `declared-unverified`"
+#
+# -- R-7: PLAN.md
+# grep -c "## Amendments" .pantheon/deepwork/antigravity-codex-hardening/PLAN.md -> 1
+# Conteúdo F5 + nota A1 (.gitignore, 2026-11-18) preservados.
+#
+# Nenhuma observação de host foi feita nesta rodada: F2 continua pending, e o
+# hook do Antigravity continua enforced-global apenas depois do passo 6.

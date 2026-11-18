@@ -565,6 +565,11 @@ test('PORTABILITY.md records the measured ceiling, the rule statuses and the omi
   assert.doesNotMatch(reportText, /enforced-by-hook/, 'the false claim is gone');
   assert.match(reportText, /no `enforced-global` claim at all/);
   assert.match(reportText, /## Garantias e não-garantias/);
+  assert.match(
+    reportText,
+    /\| Codex \| `sandbox_mode`\/`approval_policy` documentados; hooks exigem trust \| \*\*não observado\*\* \|/,
+  );
+  assert.doesNotMatch(reportText, /aplicada pelo host quando o host a suporta/, 'no tautological qualifier');
   assert.match(reportText, /Restrição por especialista é \*\*convenção de prompt\*\*/);
   assert.match(reportText, /## e\) Not emitted, and why/);
   assert.doesNotMatch(reportText, /\d{4}-\d{2}-\d{2}T\d{2}:/, 'no timestamps: idempotency');

@@ -1,18 +1,18 @@
 {
   "slug": "antigravity-codex-hardening",
-  "updated_at": "2026-11-18T08:17:00-03:00",
+  "updated_at": "2026-11-18T08:22:44-03:00",
   "writer": "hermes",
-  "heartbeat_at": "2026-11-18T08:17:00-03:00",
+  "heartbeat_at": "2026-11-18T08:22:44-03:00",
   "phase": {
     "id": "F4",
     "title": "Gate",
     "status": "in_progress",
     "owner": "themis",
-    "note": "rodada 1: FAIL (9 bloqueios); rodada 2 em correção por hermes"
+    "note": "rodada 2: FAIL residual (R-1..R-7); rodada 3 em correção por hermes"
   },
   "task": {
-    "id": "F4-T2",
-    "title": "Rodada 2: alinhar afirmações à evidência nos 9 bloqueios",
+    "id": "F4-T3",
+    "title": "Rodada 3: fechar R-1..R-7 (afirmações, tabela por alvo, citação A9)",
     "owner": "hermes",
     "status": "in_progress"
   },
@@ -47,8 +47,8 @@
       "title": "Gate",
       "status": "in_progress",
       "owner": "themis",
-      "note": "rodada 1 FAIL (9 bloqueios, 4 ressalvas); rodada 2 in_progress",
-      "round": 2,
+      "note": "rodada 2 FAIL residual (R-1..R-7); rodada 3 in_progress",
+      "round": 3,
       "previous_result": "fail",
       "previous_round_at": "2026-11-18T08:09:11-03:00"
     },
@@ -410,6 +410,76 @@
       "duration_ms": null,
       "output_digest": null,
       "notes": "PLAN.md ## Amendments A1: exceção .gitignore para .pantheon/deepwork/** com data e motivo"
+    },
+    {
+      "id": "F4-R3-R1",
+      "kind": "fix",
+      "command": "grep -rn \"asserts the Windows home\" README.md dist/ src/",
+      "status": "pass",
+      "ran_at": "2026-11-18T08:22:44-03:00",
+      "duration_ms": null,
+      "output_digest": null,
+      "notes": "README.md:111-117 — `--platform win32` produz os caminhos Windows e **avisa** quando USERPROFILE e HOMEDRIVE+HOMEPATH estão vazios, caindo para o home do host; a saída win32 em host POSIX é render-only, não executável ali. Texto apenas: `git diff --stat src/assets/installer.mjs` vazio, comportamento intocado. `node dist/antigravity/install/setup.mjs --platform win32 --print` emite a linha de fallback em stderr. Novo teste tests/installer.test.mjs cobre o aviso (184º caso)."
+    },
+    {
+      "id": "F4-R3-R2",
+      "kind": "fix",
+      "command": "grep -n \"GLOBAL_POLICY_BY_TARGET\" src/vocab/tables.mjs src/emit/global-policy.mjs && sed -n \"/^## Garantias/,/^## Summary/p\" dist/*/PORTABILITY.md",
+      "status": "pass",
+      "ran_at": "2026-11-18T08:22:44-03:00",
+      "duration_ms": null,
+      "output_digest": null,
+      "notes": "Item 1 substituído por tabela por alvo com fonte única em src/vocab/tables.mjs (GLOBAL_POLICY_BY_TARGET) e renderizador único src/emit/global-policy.mjs, usado por src/emit/report.mjs e os quatro *-report.mjs; o mesmo bloco aparece em README.md e nos cinco dist/*/PORTABILITY.md. Estados: Claude Code enforced-global (artefato emitido); Antigravity enforced-global pendente de prova (passo 6); Codex e zcode não observado; Cline inexistente. Item 2 (convenção de prompt) e item 3 (gates humanos) preservados."
+    },
+    {
+      "id": "F4-R3-R3",
+      "kind": "fix",
+      "command": "grep -n \"^| A9\" docs/research/2026-11-18-antigravity-codex.md",
+      "status": "pass",
+      "ran_at": "2026-11-18T08:22:44-03:00",
+      "duration_ms": null,
+      "output_digest": null,
+      "notes": "Linha A9 adicionada com URL https://antigravity.google/docs/subagents, data 2026-11-18 e os trechos da tabela “Frontmatter configuration (YAML)”: `tools` = “Explicit list of tools permitted for this subagent”, `commandExecutionPolicy` = “Auto-execution policy for shell commands”, `skills`/`plugins` = “Skill paths … or plugin dependencies”. Trecho reproduzido da página (webfetch em 2026-11-18), então “documented to apply” em guard-antigravity.mjs:22 e “documentados” em docs/ROADMAP.md:120 permanecem, com a aplicação ainda declared-unverified até F2."
+    },
+    {
+      "id": "F4-R3-R4",
+      "kind": "fix",
+      "command": "grep -n \"documented by the host as exhaustive\" dist/zcode/PORTABILITY.md",
+      "status": "pass",
+      "ran_at": "2026-11-18T08:22:44-03:00",
+      "duration_ms": null,
+      "output_digest": null,
+      "notes": "src/emit/zcode-report.mjs: §a row e parágrafo final de §h qualificados: a lista é “documented by the host as exhaustive” e a restrição é “documented restriction — not a hint — with application in the host **not observed**”. O “aplicação não verificada” do topo e as duas frases agora dizem a mesma coisa."
+    },
+    {
+      "id": "F4-R3-R5",
+      "kind": "fix",
+      "command": "node --test tests/cline.test.mjs",
+      "status": "pass",
+      "ran_at": "2026-11-18T08:22:44-03:00",
+      "duration_ms": null,
+      "output_digest": null,
+      "notes": "src/cli.mjs: installerNotice(files, target) deriva o aviso da presença de qualquer entrada em install/, não da constante de target. Teste novo “the no-installer notice follows the emitted tree, not the target name” injeta install/setup.mjs (e install/wrapper.sh) e exige aviso vazio; o bundle Cline real continua emitindo a frase. Os dois testes de CLI do Cline seguem verdes."
+    },
+    {
+      "id": "F4-R3-R6",
+      "kind": "fix",
+      "command": "node --test tests/antigravity.test.mjs",
+      "status": "pass",
+      "ran_at": "2026-11-18T08:22:44-03:00",
+      "duration_ms": null,
+      "output_digest": null,
+      "notes": "tests/antigravity.test.mjs afirma a ressalva nos dois lugares do PORTABILITY.md gerado: a linha da tabela (| Antigravity | … | **enforced-global pendente de prova** (passo 6) |) e “claim pending proof: only after step 6” na tabela de status, mais “**somente depois** do passo 6” em “Como provar”; em reportText e no arquivo em disco. Também exige `declared-unverified` para `tools[]` e `skills[]` (linha do vocabulário e parágrafo final)."
+    },
+    {
+      "id": "F4-R3-R7",
+      "kind": "fix",
+      "command": "grep -c \"## Amendments\" .pantheon/deepwork/antigravity-codex-hardening/PLAN.md",
+      "status": "pass",
+      "ran_at": "2026-11-18T08:22:44-03:00",
+      "duration_ms": null,
+      "output_digest": null,
+      "notes": "Saída 1. Os dois cabeçalhos foram unidos em um único “## Amendments”, na ordem F5 → A1, com o conteúdo de F5 e a nota do .gitignore (A1, 2026-11-18) preservados integralmente."
     }
   ],
   "evidence": [
@@ -451,6 +521,16 @@
       "source_urls": [
         "https://api.github.com/repos/openai/codex/releases/latest",
         "https://antigravity.google/docs/hooks"
+      ],
+      "retrieved_at": "2026-11-18",
+      "authority": "empirical + official-primary"
+    },
+    {
+      "id": "E-F4-R3",
+      "kind": "file",
+      "path": "evidence/run-2026-11-18.log",
+      "source_urls": [
+        "https://antigravity.google/docs/subagents"
       ],
       "retrieved_at": "2026-11-18",
       "authority": "empirical + official-primary"

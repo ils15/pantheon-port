@@ -10,7 +10,7 @@
 | commit de baseline | `fd89e0d7e7a0092caf355adecc8c067477961ca6` (`chore: antigravity bundle base before hardening`) |
 | SHA do objeto de tag | `13675488364d0bc3ac7801eca52b56998c504f56` (tag anotada) |
 | writer | hermes |
-| fases | F0 → F4 |
+| fases | F0 → F4 + F5 (amendment) |
 
 ## 1. Objetivo
 
@@ -187,3 +187,65 @@ caminho não documentado para "fazer funcionar".
 - `rules.json` / `agents.json` (formato do app, não do port).
 - `skills.config` no Codex.
 - Perfis Codex (`profile = ...`).
+
+## Amendments
+
+### F5 — instalador multiplataforma (2026-11-18)
+
+**Motivo.** Os bundles instalam via `setup.sh` (POSIX). No Windows isso não existe,
+o Python é `py -3`/`python`, a venv fica em `mcp/venv/Scripts/python.exe` e o home é
+`%USERPROFILE%`. Um clone no Windows não instalava nenhum dos cinco alvos: o script
+falhava antes de resolver o placeholder, e nenhum MCP subia. A correção não é um
+`setup.ps1` paralelo — é uma implementação só, em Node, com as duas tabelas de
+caminho explícitas.
+
+**Escopo.**
+
+1. **Fonte única** — `src/assets/installer.mjs`, emitido em cada bundle como
+   `install/setup.mjs`. ESM puro, sem dependência nova, `js-yaml` continua sendo a
+   única dep de runtime do projeto. Nenhum `child_process` com string concatenada:
+   sempre `execFileSync` com array de argumentos; nada de `eval`.
+2. **Plataforma explícita** — `--platform auto|posix|win32`; `auto` é
+   `process.platform`. `win32` produz os caminhos Windows mesmo rodando em Linux, que
+   é o que torna a metade Windows testável sem runner Windows.
+3. **Descoberta de Python** — `PANTHEON_PYTHON` → `python3` → `python` → `py -3`
+   (só win32), parando no primeiro que responder 3.11+. `PANTHEON_PYTHON` é
+   instrução explícita: se estiver setado e não servir, o instalador falha em vez de
+   escolher outro. Sem Python e **com** `mcp/requirements.txt`, falha com mensagem
+   que lista o que foi tentado; sem servidores no bundle, não exige Python.
+4. **Venv e pins** — `mcp/venv` com `mcp/venv/bin/python3` (posix) ou
+   `mcp/venv/Scripts/python.exe` (win32), instalando `mcp/requirements.txt`.
+5. **Placeholder** — `${PANTHEON_BUNDLE_ROOT}` resolvido em todos os arquivos
+   gerados que o contenham, em qualquer alvo: `.mcp.json`,
+   `.agents/mcp_config.json`, `.agents/hooks.json`, `.codex/config.toml`,
+   `.codex/hooks.json`, `.zcode/config.json`. Caminhos normalizados com `/`; em win32
+   o interpretador é trocado por `Scripts/python.exe`; o valor é escapado para a
+   sintaxe do arquivo antes de entrar no JSON/TOML.
+6. **Home por plataforma** — `os.homedir()` no posix; `USERPROFILE` (fallback
+   `HOMEDRIVE`+`HOMEPATH`) no win32. Alvos globais: Antigravity MCP em
+   `<home>/.gemini/config/mcp_config.json`, Codex em `$CODEX_HOME` ou
+   `<home>/.codex`, Claude Code em `<home>/.claude`, zcode em `$ZCODE_HOME` ou
+   `<home>/.zcode`. Só o que já existia escreve: `--install-mcp` (merge com `.bak`,
+   chaves alheias preservadas) e `--install-agents` (personas do zcode em
+   `<home>/.zcode/agents`, `.bak` por arquivo). Antigravity lê agentes do workspace
+   `.agents/agents/` e não tem diretório de agente documentado em escopo de usuário:
+   `--install-agents` ali não inventa caminho, apenas informa.
+7. **Flags preservadas** — `--print` (imprime o resolvido, não escreve), `--dry-run`
+   (lista o plano, não escreve), `--install-mcp`, `--install-agents`, com a mesma
+   semântica de antes.
+8. **Wrappers** — em cada bundle, `setup.sh` (`#!/bin/sh` +
+   `exec node "$(dirname "$0")/install/setup.mjs" "$@"`) e `setup.cmd`
+   (`@echo off` + `node "%~dp0install\setup.mjs" %*`). Os `setup.sh` por alvo
+   (`antigravity/setup.sh`, `codex/setup.sh`, `mcp/setup.sh`, `zcode/setup.sh`)
+   deixam de existir; a documentação aponta para os wrappers na raiz do bundle e
+   declara o requisito Node 20+.
+9. **Idempotência** — escrita só quando os bytes mudam; o merge de MCP compara o
+   documento final e não regrava nem cria `.bak` novo quando nada mudou.
+
+**Fora de escopo.** Os emissores de conteúdo (agentes/rules) ficam intactos; nenhuma
+alegação de enforcement novo; nenhum alvo novo; nenhuma dependência de runtime
+adicionada.
+
+**Verificação.** `node --test tests/*.test.mjs`; build e `--check` dos cinco alvos;
+quatro self-tests de guard; `--print` posix e `--platform win32 --print` a partir de
+`dist/antigravity/install/setup.mjs`. Resultados em `evidence/run-2026-11-18.log`.

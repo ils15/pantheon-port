@@ -1,7 +1,7 @@
 /**
  * zcode emitter: IR bundle → `agents/*.md`, `AGENTS.md`, `.agents/skills/`,
- * `.zcode/config.json`, `.zcode/hooks/*`, `commands/`, `zcode/setup.sh`,
- * `PORTABILITY.md`.
+ * `.zcode/config.json`, `.zcode/hooks/*`, `commands/`, `install/setup.mjs`
+ * (+ its two wrappers) and `PORTABILITY.md`.
  *
  * Architectural rule of this module: it consumes **only** the IR bundle it is
  * handed plus the two guard assets the caller passes in. It must not import from
@@ -16,7 +16,7 @@
  *     `mcpServers`, …) read from `~/.zcode/agents/`. That directory is
  *     **user-level only** in the current Beta: the host has no project-level
  *     agent directory, so the bundle ships `agents/*.md` as a payload and
- *     `zcode/setup.sh --install-agents` copies it where the host reads it.
+ *     `./setup.sh --install-agents` (`setup.cmd` on Windows) copies it there.
  *   - project instructions are **two files only**: `~/.zcode/AGENTS.md` (global)
  *     and `AGENTS.md` at the workspace root, concatenated global-then-workspace.
  *     No directory-level merging, no `@import`, and `CLAUDE.md` is not read at
@@ -43,14 +43,14 @@ import {
   ZCODE_CONFIG_PATH,
   ZCODE_CORE_PATH,
   ZCODE_HOOK_PATH,
-  ZCODE_SETUP_PATH,
   ZCODE_SKILL_DIR,
   ZCODE_TOOL_ALLOWLIST,
 } from '../vocab/tables.mjs';
 import { estimateTokens } from './context-cost.mjs';
 import { serializeFrontmatter } from './frontmatter-writer.mjs';
 import { instructionId } from './instruction-id.mjs';
-import { renderMcpRequirements, renderZcodeSetup } from './mcp-render.mjs';
+import { renderMcpRequirements } from './mcp-render.mjs';
+import { installerFiles } from './installer-wrap.mjs';
 import { rewriteBody } from './rewrite.mjs';
 import { renderZcodeConfig } from './zcode-config.mjs';
 import { renderZcodeReport } from './zcode-report.mjs';
@@ -277,9 +277,11 @@ export function buildZcode(bundle, options) {
 
   const includeMcp = bundle.mcp.servers.length > 0;
   files.set(ZCODE_CONFIG_PATH, renderZcodeConfig({ includeMcp }));
-  // The install script is not part of the MCP half: the persona files need it
-  // too, and a bundle whose agents cannot be installed is not installable at all.
-  files.set(ZCODE_SETUP_PATH, renderZcodeSetup({ includeMcp }));
+  // The installer is not part of the MCP half: the persona files need it too,
+  // and a bundle whose agents cannot be installed is not installable at all.
+  for (const [relPath, content] of installerFiles(options.installer)) {
+    files.set(relPath, content);
+  }
 
   // A config pointing at a venv this bundle cannot create would be a stub
   // pretending to work: without the servers, only the hook block is emitted.

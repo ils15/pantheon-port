@@ -1,7 +1,8 @@
 /**
  * MCP bundle: the two Python servers that ship with the port, their support
- * modules, the catalogue mirror `pantheon-resources` reads, the bootstrap
- * script and the generated requirements file.
+ * modules, the catalogue mirror `pantheon-resources` reads and the generated
+ * requirements file. The installer itself is one shared asset
+ * (`install/setup.mjs`), not a file of this bundle.
  *
  * The Python files are copied byte for byte from the source checkout. Nothing
  * is transliterated, rewritten or generated: a copied server is a server whose
@@ -14,7 +15,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { renderMcpRequirements, renderMcpSetup } from './mcp-render.mjs';
+import { renderMcpRequirements } from './mcp-render.mjs';
 import {
   MCP_BUNDLE_DIR,
   MCP_HOME_DIR,
@@ -28,7 +29,7 @@ import {
 // The two target-shared renderers live in a dependency-free module so an
 // emitter that must stay filesystem-free can import them. Re-exported here
 // because this module remains the MCP entry point.
-export { renderMcpRequirements, renderMcpSetup };
+export { renderMcpRequirements };
 
 
 /**
@@ -90,29 +91,39 @@ export function renderMcpReadme() {
   push();
   push('The full source list stays in the bundle for audit:');
   push('`servers/requirements-mcp.txt` is a verbatim copy and is never installed;');
-  push('`setup.sh` installs `requirements.txt`.');
+  push('the shared installer installs `requirements.txt`.');
   push();
   push('## Run once');
   push();
   push('```sh');
-  push('sh mcp/setup.sh');
+  push('cd .. && ./setup.sh          # the wrappers live at the bundle root');
   push('```');
   push();
-  push('That creates `mcp/venv`, installs the pinned dependencies and rewrites');
-  push('`../.mcp.json`, replacing `${PANTHEON_BUNDLE_ROOT}` with the absolute path');
-  push('of this bundle. `--check` compares `.mcp.json` **structurally** rather than');
-  push('byte for byte, so a resolved file is not drift: the two expected servers,');
-  push('their entry points and `PANTHEON_HOME`/`PANTHEON_PROJECT` must still match,');
-  push('while any absolute root is accepted. No `type`, no `cwd`, no extra server.');
+  push('```bat');
+  push('cd .. && setup.cmd');
+  push('```');
+  push();
+  push('Both wrappers call `install/setup.mjs`, so a Windows extraction installs the');
+  push('same bundle as a POSIX one. Installing needs **Node 20+** (the runtime the');
+  push('port already requires); the MCP servers themselves need Python 3.11+, and');
+  push('the installer finds it as `python3`, `python` or `py -3`. It creates');
+  push('`mcp/venv` (`Scripts/python.exe` on Windows), installs the pinned');
+  push('dependencies and rewrites `../.mcp.json`, replacing');
+  push('`${PANTHEON_BUNDLE_ROOT}` with the absolute path of this bundle. `--check`');
+  push('compares `.mcp.json` **structurally** rather than byte for byte, so a');
+  push('resolved file is not drift: the two expected servers, their entry points and');
+  push('`PANTHEON_HOME`/`PANTHEON_PROJECT` must still match, while any absolute root');
+  push('is accepted. No `type`, no `cwd`, no extra server.');
   push();
   push('## Validate without running anything');
   push();
   push('```sh');
-  push('sh mcp/setup.sh --print');
+  push('./setup.sh --print');
   push('```');
   push();
   push('Prints the resolved JSON and exits: no venv, no `pip`, no rewrite. Use it to');
-  push('confirm the paths before starting Claude Code.');
+  push('confirm the paths before starting Claude Code. `--platform win32 --print`');
+  push('renders the Windows paths from any host.');
   push();
   push('## The catalogue mirror');
   push();
@@ -166,7 +177,6 @@ export function mcpBundleFiles(sourceDir, emitted) {
     }
   }
 
-  files.set(`${MCP_BUNDLE_DIR}/setup.sh`, renderMcpSetup());
   files.set(`${MCP_BUNDLE_DIR}/${MCP_REQUIREMENTS_FILE}`, renderMcpRequirements());
   files.set(`${MCP_BUNDLE_DIR}/README.md`, renderMcpReadme());
   return files;

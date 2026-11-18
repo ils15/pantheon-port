@@ -215,7 +215,8 @@ export function renderAntigravityReport(report) {
   push();
   push(`\`${report.mcp.configPath}\` is built as an object (never by string`);
   push('concatenation) with the two stdio servers at');
-  push('`${PANTHEON_BUNDLE_ROOT}/mcp/venv/bin/python3`, each with `PANTHEON_HOME` and');
+  push('`${PANTHEON_BUNDLE_ROOT}/mcp/venv/bin/python3` (`Scripts/python.exe` when the');
+  push('installer runs with `--platform win32`), each with `PANTHEON_HOME` and');
   push('`PANTHEON_PROJECT` in `env`. This is the workspace file the host documents');
   push('(`antigravity.google/docs/customization-discovery`), so it is the path a');
   push('workspace-installed bundle uses first.');
@@ -236,7 +237,8 @@ export function renderAntigravityReport(report) {
   push('**Where the host reads MCP from.** The workspace `.agents/mcp_config.json` is a');
   push('documented source (“Available on: Antigravity App, Antigravity CLI”), and');
   push('`~/.gemini/config/mcp_config.json` is the global file for the same server map.');
-  push('`antigravity/setup.sh --install-mcp` is a **fallback**: it merges the bundle\'s');
+  push('`./setup.sh --install-mcp` (or `setup.cmd --install-mcp`) is a **fallback**:');
+  push('it merges the bundle\'s');
   push('servers into the global file by key, preserving unrelated entries and writing a');
   push('`.bak` first. `--dry-run --install-mcp` prints the key diff without writing.');
   push();
@@ -455,8 +457,9 @@ export function renderAntigravityReport(report) {
   push('## Ordem de instalação');
   push();
   push('`${PANTHEON_BUNDLE_ROOT}` é um placeholder literal em');
-  push('`.agents/mcp_config.json` e `.agents/hooks.json`. Só `antigravity/setup.sh`');
-  push('o resolve para o caminho absoluto deste bundle. Copiar esses arquivos para');
+  push('`.agents/mcp_config.json` e `.agents/hooks.json`. Só `install/setup.mjs`');
+  push('(iniciado por `./setup.sh` ou `setup.cmd`, com Node 20+) o resolve para o');
+  push('caminho absoluto deste bundle. Copiar esses arquivos para');
   push('outro lugar sem rodar o setup deixa o placeholder no texto e o host passa a');
   push('apontar para um caminho que não existe: o hook não inicia e os dois servidores');
   push('MCP não sobem. A ordem é obrigatória: **gerar → `setup.sh` → usar**.');
@@ -469,7 +472,7 @@ export function renderAntigravityReport(report) {
   push('que o artefato os declara. A prova depende do host, não deste bundle, e é');
   push('exatamente isto:');
   push();
-  push('1. Gere o bundle e rode `sh antigravity/setup.sh` uma vez — o placeholder');
+  push('1. Gere o bundle e rode `./setup.sh` (ou `setup.cmd`) uma vez — o placeholder');
   push('   `${PANTHEON_BUNDLE_ROOT}` só é resolvido ali.');
   push('2. Abra o workspace gerado no Antigravity 2.32.2.');
   push('3. No painel de customizações, confira as **19 rules** (`agent-*.md`: 14 de');

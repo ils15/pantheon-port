@@ -228,3 +228,73 @@ no drift: 129 files match /home/ils15/dev/pantheon-port/dist/antigravity
 #   dist/antigravity/.agents/agents/apollo.md  mainAgent: false subagent: true
 #   grep -l '^mainAgent: true$' dist/antigravity/.agents/agents/*.md | wc -l  -> 12
 # Nenhum enforcement foi observado no app: o contrato segue `declared-unverified`.
+
+# ============================================================================
+# F5 — instalador multiplataforma (Node), 2026-11-18
+# Objetivo: um instalador so (install/setup.mjs) para POSIX e Windows, com
+# setup.sh/setup.cmd na raiz do bundle. Nada foi escrito fora de /tmp e dist/.
+# ============================================================================
+#
+# node --test tests/*.test.mjs  -> exit=0 | wall 1026 ms | tests 180 / pass 180 / fail 0
+#   (eram 169; +11 em tests/installer.test.mjs)
+# build dos 5 alvos -> exit=0: claude-code 120 | cline 64 | codex 112 | zcode 118 | antigravity 131
+# --check dos 5 -> exit=0: 64/62/65/66/64 ms | no drift: 120 / 64 / 112 / 118 / 131
+# 4 self-tests de guard -> exit=0: pantheon-guard 58, guard-codex 21, guard-zcode 25,
+#   guard-antigravity 28 passed, 0 failed
+#
+# -- parse check do bundle emitido:
+# rm -f dist/{claude-code/mcp,codex/codex,zcode/zcode,antigravity/antigravity}/setup.sh
+#   removeu os 4 scripts antigos; --check voltou a "no drift" em todos os alvos.
+#
+# -- dist/antigravity/install/setup.mjs --print   (exit=0, recorte)
+=== .agents/mcp_config.json ===
+{
+  "mcpServers": {
+    "pantheon-memory": {
+      "command": "/home/ils15/dev/pantheon-port/dist/antigravity/mcp/venv/bin/python3",
+      "args": [
+        "/home/ils15/dev/pantheon-port/dist/antigravity/mcp/servers/memory_mcp.py"
+      ],
+      "env": {
+        "PANTHEON_HOME": "/home/ils15/dev/pantheon-port/dist/antigravity/mcp-home",
+        "PANTHEON_PROJECT": "/home/ils15/dev/pantheon-port/dist/antigravity"
+      }
+    }
+  }
+}
+=== .agents/hooks.json ===
+{
+  "pantheon-guard": {
+    "PreToolUse": [
+      { "matcher": "^(run_command|write_to_file|replace_file_content|multi_replace_file_content)$",
+        "hooks": [ { "type": "command",
+                     "command": "node \"/home/ils15/dev/pantheon-port/dist/antigravity/.agents/hooks/guard-antigravity.mjs\"",
+                     "timeout": 30 } ] }
+    ]
+  }
+}
+#
+# -- USERPROFILE='C:\Users\example' node dist/antigravity/install/setup.mjs \
+#      --platform win32 --print     (exit=0, mesmo bundle, rodando em Linux)
+setup: platform win32
+setup: user home C:/Users/example
+=== .agents/mcp_config.json ===
+{
+  "mcpServers": {
+    "pantheon-memory": {
+      "command": "/home/ils15/dev/pantheon-port/dist/antigravity/mcp/venv/Scripts/python.exe",
+      "args": [
+        "/home/ils15/dev/pantheon-port/dist/antigravity/mcp/servers/memory_mcp.py"
+      ]
+    },
+    "pantheon-resources": {
+      "command": "/home/ils15/dev/pantheon-port/dist/antigravity/mcp/venv/Scripts/python.exe",
+      ...
+#
+# -- prova de que os testes nao tocam o home real (antes == depois):
+# stat -c %Y $HOME/{.gemini,.claude,.codex,.zcode}
+#   antes : .gemini=1794989018 .claude=1788004635 .codex=1794994625 .zcode=1792841906
+#   depois: .gemini=1794989018 .claude=1788004635 .codex=1794994625 .zcode=1792841906
+#   -> UNCHANGED
+#
+# Nenhuma afirmacao de enforcement foi alterada nesta fase: F5 e instalacao.

@@ -1,5 +1,5 @@
 /**
- * Structural checks for the two Antigravity files `antigravity/setup.sh`
+ * Structural checks for the two Antigravity files `install/setup.mjs`
  * rewrites.
  *
  * Byte comparison cannot apply here: setup writes the bundle root into every
@@ -16,6 +16,7 @@ import {
   ANTIGRAVITY_HOOK_MATCHER,
   MCP_BUNDLE_DIR,
   MCP_SERVERS,
+  MCP_VENV_PYTHON_SUFFIXES,
 } from '../vocab/tables.mjs';
 
 /** The one hook name the bundle registers. */
@@ -119,8 +120,8 @@ export function validateAntigravityMcpConfig(text, template) {
     const command = /** @type {Record<string, unknown>} */ (entry).command;
     if (typeof command !== 'string' || command === '') {
       problems.push(`${field}.command must be a non-empty string`);
-    } else if (!endsWith(command, `${MCP_BUNDLE_DIR}/venv/bin/python3`)) {
-      problems.push(`${field}.command must end with ${MCP_BUNDLE_DIR}/venv/bin/python3`);
+    } else if (!MCP_VENV_PYTHON_SUFFIXES.some((suffixPath) => endsWith(command, suffixPath))) {
+      problems.push(`${field}.command must end with ${MCP_VENV_PYTHON_SUFFIXES.join(' or ')}`);
     }
 
     const args = /** @type {Record<string, unknown>} */ (entry).args;

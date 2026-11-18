@@ -1,6 +1,7 @@
 /**
  * Codex emitter: IR bundle → `.codex/agents/*.toml`, `AGENTS.md`, `.agents/skills/`,
- * `.codex/config.toml`, `.codex/hooks.json`, `codex/setup.sh`, `PORTABILITY.md`.
+ * `.codex/config.toml`, `.codex/hooks.json`, `install/setup.mjs` (+ its two
+ * wrappers), `codex/README.md` and `PORTABILITY.md`.
  *
  * Architectural rule of this module: it consumes **only** the IR bundle it is
  * handed plus the two guard assets the caller passes in. It must not import from
@@ -29,7 +30,6 @@ import {
   CODEX_AGENTS_MD_MAX_BYTES,
   CODEX_AGENT_DIR,
   CODEX_README_PATH,
-  CODEX_SETUP_PATH,
   CODEX_SKILL_DIR,
   MCP_BUNDLE_DIR,
   MCP_HOME_DIR,
@@ -43,7 +43,8 @@ import {
   renderCodexReadme,
 } from './codex-config.mjs';
 import { renderCodexReport } from './codex-report.mjs';
-import { renderCodexSetup, renderMcpRequirements } from './mcp-render.mjs';
+import { renderMcpRequirements } from './mcp-render.mjs';
+import { installerFiles } from './installer-wrap.mjs';
 import { serializeFrontmatter } from './frontmatter-writer.mjs';
 import { instructionId } from './instruction-id.mjs';
 import { rewriteBody } from './rewrite.mjs';
@@ -266,8 +267,13 @@ export function buildCodex(bundle, options) {
     for (const { ir: skill, raw } of bundle.skills) {
       files.set(`${MCP_HOME_DIR}/skills/${skill.id}/SKILL.md`, raw);
     }
-    files.set(CODEX_SETUP_PATH, renderCodexSetup());
-    files.set(CODEX_README_PATH, renderCodexReadme());
+  }
+
+  // The installer is not part of the MCP half: it also resolves
+  // `.codex/hooks.json`, which every bundle ships.
+  files.set(CODEX_README_PATH, renderCodexReadme());
+  for (const [relPath, content] of installerFiles(options.installer)) {
+    files.set(relPath, content);
   }
 
   const reportText = renderCodexReport(report);
@@ -276,7 +282,7 @@ export function buildCodex(bundle, options) {
   /** @type {string[]} */
   const warnings = [];
   if (bundle.mcp.servers.length === 0) {
-    warnings.push('warning: source has no src/mcp/ — no config.toml, no setup.sh and no Python servers were emitted');
+    warnings.push('warning: source has no src/mcp/ — no config.toml and no Python servers were emitted');
   }
 
   return { files, report, reportText, warnings };

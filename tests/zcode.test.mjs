@@ -17,6 +17,8 @@ import test from 'node:test';
 import yaml from 'js-yaml';
 import { run } from '../src/cli.mjs';
 import { buildZcode, renderAgentFile, renderCommand, renderZcodeAgentsMd } from '../src/emit/zcode.mjs';
+import { readInstallerAsset } from '../src/emit/installer-assets.mjs';
+import { INSTALLER_PATH, SETUP_SH_PATH } from '../src/emit/installer-wrap.mjs';
 import { readZcodeGuardAssets } from '../src/emit/zcode-assets.mjs';
 import { validateZcodeConfig } from '../src/emit/zcode-validate.mjs';
 import { instructionId } from '../src/emit/instruction-id.mjs';
@@ -29,7 +31,6 @@ import {
   ZCODE_CONFIG_PATH,
   ZCODE_CORE_PATH,
   ZCODE_HOOK_PATH,
-  ZCODE_SETUP_PATH,
   ZCODE_SKILL_DIR,
   ZCODE_TOOL_ALLOWLIST,
 } from '../src/vocab/tables.mjs';
@@ -52,7 +53,7 @@ function real() {
   if (built === null || bundle === null) {
     requireRealSource();
     bundle = buildIr(sourceDir);
-    built = buildZcode(bundle, { guard: readZcodeGuardAssets() });
+    built = buildZcode(bundle, { guard: readZcodeGuardAssets(), installer: readInstallerAsset() });
   }
   return built;
 }
@@ -340,10 +341,11 @@ test('the emitted adapter passes its own matrix in the generated bundle', () => 
   assert.match(unbound.stderr, /agent_type ausente/);
 });
 
-test('zcode/setup.sh is POSIX sh and --print resolves the config without side effects', () => {
+test('setup.sh forwards to the installer and --print resolves the config without side effects', () => {
   const out = tempDir();
   assert.equal(run(['--source', sourceDir, '--out', out, '--target', 'zcode']).exitCode, 0);
-  const script = path.join(out, ZCODE_SETUP_PATH);
+  const script = path.join(out, SETUP_SH_PATH);
+  assert.ok(fs.existsSync(path.join(out, INSTALLER_PATH)), 'the shared installer ships');
 
   const syntax = spawnSync('sh', ['-n', script], { encoding: 'utf8' });
   assert.equal(syntax.status, 0, syntax.stderr);
@@ -358,12 +360,12 @@ test('zcode/setup.sh is POSIX sh and --print resolves the config without side ef
   assert.equal(fs.readFileSync(configFile, 'utf8'), before, '--print rewrites nothing');
   assert.ok(!fs.existsSync(path.join(out, 'mcp/venv')), '--print creates no venv');
 
-  // The hook only runs from user scope, and the script prints both ways to get
-  // the block there instead of writing outside the bundle.
-  const generated = fs.readFileSync(script, 'utf8');
-  assert.match(generated, /cp "%s" "\$HOME\/\.zcode\/cli\/config\.json"/);
-  assert.match(generated, /doc\.hooks = JSON\.parse/, 'the merge command is printed, not executed');
-  assert.match(generated, /config_project_hooks_ignored/);
+  // The hook only runs from user scope: the installer prints the constraint and
+  // never writes outside the bundle without a flag.
+  const ran = spawnSync('sh', [script, '--dry-run'], { encoding: 'utf8' });
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.match(ran.stderr, /--install-agents not given/);
+  assert.ok(!fs.existsSync(path.join(out, 'mcp/venv')), '--dry-run creates no venv');
 });
 
 test('--install-agents copies the personas into ZCODE_HOME, backfilling a .bak first', () => {
@@ -371,7 +373,7 @@ test('--install-agents copies the personas into ZCODE_HOME, backfilling a .bak f
   const out = tempDir();
   const home = tempDir('pantheon-zcode-home-');
   assert.equal(run(['--source', sourceDir, '--out', out, '--target', 'zcode']).exitCode, 0);
-  const script = path.join(out, ZCODE_SETUP_PATH);
+  const script = path.join(out, SETUP_SH_PATH);
   const env = { ...process.env, ZCODE_HOME: home };
 
   // Without the flag the home directory is not touched at all: the venv "python3"
@@ -384,12 +386,12 @@ test('--install-agents copies the personas into ZCODE_HOME, backfilling a .bak f
   const withoutFlag = spawnSync('sh', [script], { encoding: 'utf8', env });
   assert.equal(withoutFlag.status, 0, withoutFlag.stderr);
   assert.ok(!fs.existsSync(path.join(home, 'agents')), 'no home write without --install-agents');
-  assert.match(withoutFlag.stdout, /agent definitions were not installed/);
+  assert.match(withoutFlag.stderr, /agent definitions were not installed/);
 
   const dryRun = spawnSync('sh', [script, '--install-agents', '--dry-run'], { encoding: 'utf8', env });
   assert.equal(dryRun.status, 0, dryRun.stderr);
-  assert.match(dryRun.stdout, new RegExp(`would write ${home}/agents/zeus\\.md`));
-  assert.match(dryRun.stdout, /dry run — nothing was written/);
+  assert.match(dryRun.stderr, new RegExp(`would write ${home}/agents/zeus\\.md`));
+  assert.match(dryRun.stderr, /dry run — nothing was written/);
   assert.ok(!fs.existsSync(path.join(home, 'agents')), '--dry-run writes nothing');
 
   // A pre-existing definition is backed up before it is replaced.
@@ -410,45 +412,50 @@ test('--install-agents copies the personas into ZCODE_HOME, backfilling a .bak f
     fs.readFileSync(path.join(out, 'agents/apollo.md'), 'utf8'),
     'the installed file is the bundle file',
   );
-  assert.match(installed.stdout, /14 agent definition\(s\) installed/);
+  assert.match(installed.stderr, /14 agent definition\(s\) installed/);
 });
 
-test('setup.sh refuses to install a config that stops parsing after substitution', () => {
+test('a bundle path with a quote is escaped, so the resolved config still parses', () => {
   requireRealSource();
-  // A quote in the directory name is the one input the placeholder substitution
-  // cannot escape, so it is the honest way to prove the JSON check fires.
+  // JSON has no comment syntax and no raw strings: the installer has to escape
+  // the quote instead of writing a document the host cannot load.
   const hostile = path.join(tempDir(), 'bundle"quoted');
   assert.equal(run(['--source', sourceDir, '--out', hostile, '--target', 'zcode']).exitCode, 0);
 
   const configFile = path.join(hostile, ZCODE_CONFIG_PATH);
   const template = fs.readFileSync(configFile, 'utf8');
-
-  // Stub the runtime bootstrap only: the venv "python3" and PATH python3 answer
-  // the version and pip probes, and the JSON check is delegated to the real one.
-  const stubDir = tempDir('pantheon-stub-');
-  const venvPython = path.join(hostile, 'mcp/venv/bin/python3');
-  fs.mkdirSync(path.dirname(venvPython), { recursive: true });
-  fs.writeFileSync(venvPython, '#!/bin/sh\nexit 0\n');
-  fs.chmodSync(venvPython, 0o755);
-
-  const shim = path.join(stubDir, 'python3');
-  const realPython = (spawnSync('sh', ['-c', 'command -v python3'], { encoding: 'utf8' }).stdout ?? '').trim();
-  assert.notEqual(realPython, '', 'the host has a python3 for the JSON check');
+  const stub = path.join(tempDir('pantheon-stub-'), 'python3');
   fs.writeFileSync(
-    shim,
-    ['#!/bin/sh', 'case "$*" in', `  *json.load*) exec "${realPython}" "$@" ;;`, 'esac',
-      'case "$*" in', '  *"sys.version_info"*) exit 0 ;;', '  *"print("*) echo "3.12" ;;', 'esac', 'exit 0', ''].join('\n'),
+    stub,
+    [
+      '#!/bin/sh',
+      'if [ "$1" = "-m" ] && [ "$2" = "venv" ]; then',
+      '  mkdir -p "$3/bin"',
+      '  printf \'#!/bin/sh\\nexit 0\\n\' > "$3/bin/python3"',
+      '  chmod +x "$3/bin/python3"',
+      '  exit 0',
+      'fi',
+      'if [ "$1" = "-c" ]; then echo "3.12.0"; fi',
+      'exit 0',
+      '',
+    ].join('\n'),
   );
-  fs.chmodSync(shim, 0o755);
+  fs.chmodSync(stub, 0o755);
 
-  const result = spawnSync('sh', [path.join(hostile, ZCODE_SETUP_PATH)], {
+  const result = spawnSync(process.execPath, [path.join(hostile, INSTALLER_PATH)], {
     encoding: 'utf8',
-    env: { ...process.env, PATH: `${stubDir}${path.delimiter}${process.env.PATH ?? ''}` },
+    env: { ...process.env, PANTHEON_PYTHON: stub },
   });
-  assert.equal(result.status, 1, 'setup fails instead of installing an unloadable config');
-  assert.match(result.stderr, /is not valid JSON after substitution/);
-  assert.equal(fs.readFileSync(configFile, 'utf8'), template, 'the template is left untouched');
-  assert.ok(!fs.existsSync(`${configFile}.tmp`), 'the rejected temp file is removed');
+  assert.equal(result.status, 0, result.stderr);
+  assert.notEqual(fs.readFileSync(configFile, 'utf8'), template, 'the template was resolved');
+
+  const parsed = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+  const command = parsed.mcp.servers['pantheon-memory'].command;
+  assert.equal(command, `${hostile}/mcp/venv/bin/python3`, 'the quote survived in the emitted path');
+  assert.ok(
+    fs.readFileSync(configFile, 'utf8').includes('bundle\\"quoted'),
+    'the raw document carries the escaped quote',
+  );
 });
 
 test('--check accepts a resolved config and rejects the field that broke', () => {
@@ -599,8 +606,8 @@ test('--agents narrows the agent files, keeps the shared blocks and the zeus sco
   assert.match(withoutZeus.reportText, /was not part of this bundle/);
 });
 
-test('a source without src/mcp/ emits a hook-only config, an agents installer and a warning', () => {
-  const result = buildZcode(buildIr(edgeSourceDir), { guard: readZcodeGuardAssets() });
+test('a source without src/mcp/ emits a hook-only config, the shared installer and a warning', () => {
+  const result = buildZcode(buildIr(edgeSourceDir), { guard: readZcodeGuardAssets(), installer: readInstallerAsset() });
   const content = /** @type {string} */ (result.files.get(ZCODE_CONFIG_PATH));
   const parsed = JSON.parse(content);
   assert.deepEqual(Object.keys(parsed), ['hooks'], 'no mcp section without servers');
@@ -610,12 +617,10 @@ test('a source without src/mcp/ emits a hook-only config, an agents installer an
   const edgeAgent = splitFrontmatter(/** @type {string} */ (result.files.get(`${ZCODE_AGENT_DIR}/edge-a.md`)));
   assert.deepEqual(Object.keys(edgeAgent.data), ['name', 'description'], 'no tools key without a permission map');
 
-  // The installer is not part of the MCP half: without servers it installs the
-  // personas and skips the venv, instead of disappearing with the servers.
-  const setup = /** @type {string} */ (result.files.get(ZCODE_SETUP_PATH));
-  assert.match(setup, /--install-agents/);
-  assert.doesNotMatch(setup, /pip install/, 'no venv step and no stub server without src/mcp/');
-  assert.match(setup, /no Python servers in this bundle; no venv step/);
+  // The installer is not part of the MCP half: it ships once, from the shared
+  // asset, and decides the venv step from what the bundle actually contains.
+  assert.equal(result.files.get(INSTALLER_PATH), readInstallerAsset());
+  assert.match(/** @type {string} */ (result.files.get(INSTALLER_PATH)), /--install-agents/);
 
   assert.ok(
     result.warnings.some((warning) => warning.includes('no src/mcp/')),

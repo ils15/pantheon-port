@@ -32,6 +32,8 @@ import {
   validateAntigravityHooks,
   validateAntigravityMcpConfig,
 } from '../src/emit/antigravity-validate.mjs';
+import { readInstallerAsset } from '../src/emit/installer-assets.mjs';
+import { INSTALLER_PATH, SETUP_CMD_PATH, SETUP_SH_PATH } from '../src/emit/installer-wrap.mjs';
 import { rewriteBody } from '../src/emit/rewrite.mjs';
 import { instructionId } from '../src/emit/instruction-id.mjs';
 import { buildIr } from '../src/ir/build.mjs';
@@ -49,7 +51,6 @@ import {
   ANTIGRAVITY_RULE_DIR,
   ANTIGRAVITY_RULE_MAX_BYTES,
   ANTIGRAVITY_RULE_TRIGGERS,
-  ANTIGRAVITY_SETUP_PATH,
   ANTIGRAVITY_SKILL_DIR,
   ANTIGRAVITY_TOOL_ALLOWLIST,
   ENFORCEMENT_STATUSES,
@@ -77,7 +78,7 @@ function real() {
   if (built === null || bundle === null) {
     requireRealSource();
     bundle = buildIr(sourceDir);
-    built = buildAntigravity(bundle, { guard: readAntigravityGuardAssets() });
+    built = buildAntigravity(bundle, { guard: readAntigravityGuardAssets(), installer: readInstallerAsset() });
   }
   return built;
 }
@@ -585,7 +586,7 @@ test('the guard is emitted next to the shared parser and speaks stdout JSON only
   assert.match(printing.stdout, /host stdout: \{"decision":"deny"/);
 });
 
-test('antigravity/setup.sh --print resolves both files and rewrites nothing', () => {
+test('setup.sh --print resolves both files and rewrites nothing', () => {
   const out = tempDir();
   assert.equal(run(['--source', sourceDir, '--out', out, '--target', 'antigravity']).exitCode, 0);
 
@@ -595,7 +596,7 @@ test('antigravity/setup.sh --print resolves both files and rewrites nothing', ()
     mcp: fs.readFileSync(mcpFile, 'utf8'),
     hooks: fs.readFileSync(hooksFile, 'utf8'),
   };
-  const printed = spawnSync('sh', [path.join(out, ANTIGRAVITY_SETUP_PATH), '--print'], { encoding: 'utf8' });
+  const printed = spawnSync('sh', [path.join(out, SETUP_SH_PATH), '--print'], { encoding: 'utf8' });
   assert.equal(printed.status, 0, printed.stderr);
   assert.match(printed.stdout, /=== \.agents\/mcp_config\.json ===/);
   assert.match(printed.stdout, /=== \.agents\/hooks\.json ===/);
@@ -604,20 +605,24 @@ test('antigravity/setup.sh --print resolves both files and rewrites nothing', ()
   assert.equal(fs.readFileSync(mcpFile, 'utf8'), before.mcp, '--print rewrites nothing');
   assert.equal(fs.readFileSync(hooksFile, 'utf8'), before.hooks, '--print rewrites nothing');
 
-  const dry = spawnSync('sh', [path.join(out, ANTIGRAVITY_SETUP_PATH), '--dry-run'], { encoding: 'utf8' });
+  const dry = spawnSync('sh', [path.join(out, SETUP_SH_PATH), '--dry-run'], { encoding: 'utf8' });
   assert.equal(dry.status, 0, dry.stderr);
-  assert.match(dry.stdout, /would rewrite \.agents\/mcp_config\.json/);
-  assert.match(dry.stdout, /would rewrite \.agents\/hooks\.json/);
-  assert.match(dry.stdout, /nothing was written/);
+  assert.match(dry.stderr, /would rewrite \.agents\/mcp_config\.json/);
+  assert.match(dry.stderr, /would rewrite \.agents\/hooks\.json/);
+  assert.match(dry.stderr, /nothing was written/);
   assert.equal(fs.readFileSync(mcpFile, 'utf8'), before.mcp, '--dry-run rewrites nothing');
 
-  const syntax = spawnSync('sh', ['-n', path.join(out, ANTIGRAVITY_SETUP_PATH)], { encoding: 'utf8' });
+  const syntax = spawnSync('sh', ['-n', path.join(out, SETUP_SH_PATH)], { encoding: 'utf8' });
   assert.equal(syntax.status, 0, syntax.stderr);
+
+  const installer = fs.readFileSync(path.join(out, INSTALLER_PATH), 'utf8');
+  assert.match(fs.readFileSync(path.join(out, SETUP_CMD_PATH), 'utf8'), /node "%~dp0install\\setup\.mjs" %\*/);
+  assert.match(installer, /--platform/);
 });
 
 /**
- * Write a venv Python that exits 0, so `setup.sh` in normal mode skips the pip
- * install: these tests exercise the merge, not PyPI.
+ * Write a venv Python that exits 0, so the installer in normal mode skips the
+ * pip install: these tests exercise the merge, not PyPI.
  *
  * @param {string} out bundle root
  */
@@ -628,20 +633,20 @@ function stubVenvPython(out) {
   fs.chmodSync(venvPython, 0o755);
 }
 
-test('setup.sh --install-mcp merges into a temp HOME, keeps foreign keys and backs up', () => {
+test('--install-mcp merges into a temp HOME, keeps foreign keys and backs up', () => {
   const out = tempDir();
   assert.equal(run(['--source', sourceDir, '--out', out, '--target', 'antigravity']).exitCode, 0);
   stubVenvPython(out);
 
   const home = tempDir('pantheon-home-');
   const env = { ...process.env, HOME: home };
-  const setup = path.join(out, ANTIGRAVITY_SETUP_PATH);
+  const setup = path.join(out, SETUP_SH_PATH);
 
   // Without the flag, a real bundle (with MCP servers) still leaves $HOME alone.
   const unflagged = spawnSync('sh', [setup], { encoding: 'utf8', env });
   assert.equal(unflagged.status, 0, unflagged.stderr);
-  assert.match(unflagged.stdout, /MCP servers load from the workspace \.agents\/mcp_config\.json/);
-  assert.match(unflagged.stdout, /--install-mcp is the fallback/);
+  assert.match(unflagged.stderr, /MCP servers load from the workspace \.agents\/mcp_config\.json/);
+  assert.match(unflagged.stderr, /--install-mcp is the fallback/);
   assert.equal(fs.existsSync(path.join(home, '.gemini')), false, 'no --install-mcp means no $HOME write');
 
   const dest = path.join(home, '.gemini', 'config', 'mcp_config.json');
@@ -658,10 +663,10 @@ test('setup.sh --install-mcp merges into a temp HOME, keeps foreign keys and bac
 
   const dry = spawnSync('sh', [setup, '--dry-run', '--install-mcp'], { encoding: 'utf8', env });
   assert.equal(dry.status, 0, dry.stderr);
-  assert.match(dry.stdout, /would write .*\.gemini\/config\/mcp_config\.json/);
-  assert.match(dry.stdout, /\+ mcpServers\.pantheon-resources/);
-  assert.match(dry.stdout, /~ mcpServers\.pantheon-memory \(replaced\)/);
-  assert.match(dry.stdout, /untouched/);
+  assert.match(dry.stderr, /would write .*\.gemini\/config\/mcp_config\.json/);
+  assert.match(dry.stderr, /\+ mcpServers\.pantheon-resources/);
+  assert.match(dry.stderr, /~ mcpServers\.pantheon-memory \(replaced\)/);
+  assert.match(dry.stderr, /untouched/);
   assert.equal(fs.readFileSync(dest, 'utf8'), original, '--dry-run writes nothing');
   assert.equal(fs.existsSync(`${dest}.bak`), false, '--dry-run writes no backup');
 
@@ -680,9 +685,9 @@ test('setup.sh --install-mcp merges into a temp HOME, keeps foreign keys and bac
   const beforeSecond = fs.readFileSync(dest, 'utf8');
   const second = spawnSync('sh', [setup, '--install-mcp'], { encoding: 'utf8', env });
   assert.equal(second.status, 0, second.stderr);
-  assert.match(second.stdout, /= mcpServers\.pantheon-memory \(already identical\)/);
+  assert.match(second.stderr, /already up to date/);
   assert.equal(fs.readFileSync(dest, 'utf8'), beforeSecond, 'the merge is idempotent');
-  assert.equal(fs.readFileSync(`${dest}.bak`, 'utf8'), beforeSecond);
+  assert.equal(fs.readFileSync(`${dest}.bak`, 'utf8'), original, 'the second run takes no new backup');
 
   const broken = '{ not json\n';
   fs.writeFileSync(dest, broken);
@@ -700,7 +705,7 @@ test('setup.sh --install-mcp merges into a temp HOME, keeps foreign keys and bac
   assert.equal(fs.existsSync(`${dest}.bak`), false, 'no backup when there was no file to back up');
 });
 
-test('setup.sh without --install-mcp never touches $HOME and prints the hint', () => {
+test('without --install-mcp the installer never touches $HOME and prints the hint', () => {
   const out = tempDir();
   // The edge source ships no MCP servers, so normal mode skips the venv and the
   // pip install and this test stays offline and fast.
@@ -708,12 +713,12 @@ test('setup.sh without --install-mcp never touches $HOME and prints the hint', (
 
   const home = tempDir('pantheon-home-');
   const env = { ...process.env, HOME: home };
-  const setup = path.join(out, ANTIGRAVITY_SETUP_PATH);
+  const setup = path.join(out, SETUP_SH_PATH);
 
   const normal = spawnSync('sh', [setup], { encoding: 'utf8', env });
   assert.equal(normal.status, 0, normal.stderr);
-  assert.match(normal.stdout, /MCP servers load from the workspace \.agents\/mcp_config\.json/);
-  assert.match(normal.stdout, /--install-mcp is the fallback/);
+  assert.match(normal.stderr, /MCP servers load from the workspace \.agents\/mcp_config\.json/);
+  assert.match(normal.stderr, /--install-mcp is the fallback/);
   assert.equal(fs.existsSync(path.join(home, '.gemini')), false, '$HOME untouched without the flag');
   assert.equal(fs.readdirSync(home).length, 0, 'nothing else written to $HOME');
 });
@@ -739,10 +744,11 @@ test('PORTABILITY.md never claims enforced-agent: the agent layer is declared-un
 test('antigravity/README.md documents the placeholder and the generate → setup → use order', () => {
   const readme = artifact(ANTIGRAVITY_README_PATH);
   assert.match(readme, /\$\{PANTHEON_BUNDLE_ROOT\}/);
-  assert.match(readme, /Only `setup\.sh` replaces it/);
+  assert.match(readme, /Only the installer replaces it/);
   assert.match(readme, /Generate the bundle/);
-  assert.match(readme, /Run `sh antigravity\/setup\.sh` once/);
-  assert.match(readme, /without running\s+`setup\.sh`/);
+  assert.match(readme, /Run `\.\/setup\.sh` \(POSIX\) or `setup\.cmd` \(Windows\) once/);
+  assert.match(readme, /without running\s+it leaves a path/);
+  assert.match(readme, /Node 20\+/);
   assert.match(readme, /--install-mcp/);
 
   const report = real().reportText;
@@ -936,10 +942,10 @@ test('--agents narrows rules and agents, and drops the zeus-* rules with zeus', 
 });
 
 test('a source without src/mcp/ emits an empty mcpServers map and warns', () => {
-  const result = buildAntigravity(buildIr(edgeSourceDir), { guard: readAntigravityGuardAssets() });
+  const result = buildAntigravity(buildIr(edgeSourceDir), { guard: readAntigravityGuardAssets(), installer: readInstallerAsset() });
   const config = JSON.parse(/** @type {string} */ (result.files.get(ANTIGRAVITY_MCP_CONFIG_PATH)));
   assert.deepEqual(config, { mcpServers: {} });
-  assert.equal(result.files.has(ANTIGRAVITY_SETUP_PATH), true, 'the hook half still needs the bootstrap');
+  assert.equal(result.files.has(INSTALLER_PATH), true, 'the hook half still needs the installer');
   assert.equal(result.files.has(ANTIGRAVITY_HOOKS_PATH), true);
   assert.equal(result.report.mcp.servers.length, 0);
   assert.ok(result.warnings.some((warning) => warning.includes('no src/mcp/')));
@@ -989,7 +995,9 @@ test('the CLI writes the whole Antigravity tree, is idempotent and --check follo
   assert.ok(fs.existsSync(path.join(out, ANTIGRAVITY_MCP_CONFIG_PATH)));
   assert.ok(fs.existsSync(path.join(out, ANTIGRAVITY_HOOKS_PATH)));
   assert.ok(fs.existsSync(path.join(out, ANTIGRAVITY_HOOK_PATH)));
-  assert.ok(fs.existsSync(path.join(out, ANTIGRAVITY_SETUP_PATH)));
+  assert.ok(fs.existsSync(path.join(out, INSTALLER_PATH)));
+  assert.ok(fs.existsSync(path.join(out, SETUP_SH_PATH)));
+  assert.ok(fs.existsSync(path.join(out, SETUP_CMD_PATH)));
   assert.ok(!fs.existsSync(path.join(out, '.mcp.json')), 'no Claude Code artefact in an Antigravity bundle');
 
   const { report } = real();
@@ -1004,7 +1012,9 @@ test('the CLI writes the whole Antigravity tree, is idempotent and --check follo
     + 1 // routing.yml
     + report.agents.length // mcp-home agents
     + report.skills.length; // mcp-home skills
-  const expectedFiles = 1 + report.rules.length + report.agents.length + skillFiles + 2 + 2 + 1 + 1 + 1 + mcpFiles;
+  // `install/setup.mjs` + `setup.sh` + `setup.cmd` replaced the per-target
+  // `antigravity/setup.sh`, so the fixed part is two files larger than before.
+  const expectedFiles = 1 + report.rules.length + report.agents.length + skillFiles + 2 + 2 + 1 + 1 + 1 + mcpFiles + 2;
   assert.equal(real().files.size, expectedFiles, 'the tree is exactly the accounted artefacts');
 
   const checked = run(['--source', sourceDir, '--out', out, '--target', 'antigravity', '--check']);

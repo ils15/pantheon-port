@@ -25,6 +25,7 @@ import { renderReport } from './report.mjs';
 import { enforcementFor, guardFiles } from './guard.mjs';
 import { renderMcpJson } from './mcp-json.mjs';
 import { mcpBundleFiles } from './mcp.mjs';
+import { installerFiles } from './installer-wrap.mjs';
 
 /**
  * @typedef {Object} AgentReport
@@ -71,7 +72,8 @@ export function toolsForCapabilities(capabilities) {
 
 /**
  * @param {string} sourceDir absolute path to the pantheon-opencode checkout
- * @param {{agents?: string[]}} [options] optional agent-id subset (`--agents`)
+ * @param {{agents?: string[], installer?: string}} [options] optional agent-id subset (`--agents`) and the
+ *   installer source the CLI reads once at the boundary (`installerFiles`)
  * @returns {{files: Map<string, string>, report: PortReport}}
  */
 export function buildClaudeCode(sourceDir, options = {}) {
@@ -211,6 +213,12 @@ export function buildClaudeCode(sourceDir, options = {}) {
     }
   }
 
+  // One installer for every bundle: it resolves `.mcp.json`, builds the venv and
+  // is the same file on both platforms.
+  for (const [relPath, content] of installerFiles(options.installer)) {
+    files.set(relPath, content);
+  }
+
   for (const [relPath, content] of guardFiles()) {
     files.set(relPath, content);
   }
@@ -240,7 +248,7 @@ function renderClaudeMd(sourceDir, instructions) {
     '',
     '- Agent definitions live in `.claude/agents/`, commands in `.claude/commands/`, skills in `.claude/skills/`.',
     '- Delegation is `Agent`; shell access is `Bash`; plugin-only tools are dropped (see `PORTABILITY.md`).',
-    '- MCP servers are declared in `.mcp.json` and read their state from `mcp-home/`; run `sh mcp/setup.sh` once to create `mcp/venv` and resolve the bundle path.',
+    '- MCP servers are declared in `.mcp.json` and read their state from `mcp-home/`; run `./setup.sh` (or `setup.cmd` on Windows) once to create `mcp/venv` and resolve the bundle path. Installing needs Node 20+.',
     '- Only a source `primary` becomes the session prompt; every `.claude/agents/` entry is delegated.',
     '- Permissions are global and deny-first in `.claude/settings.json`; `.claude/hooks/pantheon-guard.mjs` is per-agent **instrumentation** and fires only with an explicit binding (see its README for what is enforced globally, what is instrumented and what is prose).',
     '',

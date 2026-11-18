@@ -8,6 +8,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { compareTree, listFiles, run } from '../src/cli.mjs';
 import { buildClaudeCode } from '../src/emit/claude-code.mjs';
+import { readInstallerAsset } from '../src/emit/installer-assets.mjs';
 import { requireRealSource, sourceDir, tempDir } from './helpers.mjs';
 
 /**
@@ -137,7 +138,7 @@ test('a source that is not a pantheon checkout fails fast with exit 1', () => {
 
 test('compareTree is byte exact and reports ordering deterministically', () => {
   requireRealSource();
-  const { files } = buildClaudeCode(sourceDir);
+  const { files } = buildClaudeCode(sourceDir, { installer: readInstallerAsset() });
   const out = tempDir();
   run(['--source', sourceDir, '--out', out]);
   const { drift, extra } = compareTree(out, files);

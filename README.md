@@ -88,25 +88,28 @@ node bin/port.mjs --source .sources/pantheon-opencode --out dist/antigravity --t
 | `--out <path>` | output root (default `dist/claude-code`, `dist/cline`, `dist/codex`, `dist/zcode` or `dist/antigravity` per target). |
 | `--target <name>` | `claude` (default), `cline`, `codex`, `zcode` or `antigravity`. |
 | `--agents <a,b,c>` | emit only these agent ids. Default: all. An unknown id fails the build. |
-| `--check` | regenerate in memory, compare with `--out`; exit `1` on drift (including stale/extra files). Writes nothing. Byte for byte, except the files `setup.sh` rewrites — see below. |
+| `--check` | regenerate in memory, compare with `--out`; exit `1` on drift (including stale/extra files). Writes nothing. Byte for byte, except the files `install/setup.mjs` rewrites — see below. |
 | `--report` | print the target's `PORTABILITY.md` to stdout. |
 
 Exit codes: `0` success, `1` drift or port failure, `2` argument error.
 
-## The structural comparisons: files `setup.sh` rewrites
+## The structural comparisons: files the installer rewrites
 
-`mcp/setup.sh` rewrites `.mcp.json`, `codex/setup.sh` rewrites
-`.codex/config.toml` and `.codex/hooks.json`, and `zcode/setup.sh` rewrites
-`.zcode/config.json`, each with the bundle's absolute path. A byte comparison
-would report drift on every run after the first — a check that always fails is a
-check people learn to ignore. `--check` therefore validates those files
-**structurally**.
+Every bundle ships one installer, `install/setup.mjs`, plus two wrappers:
+`setup.sh` (`#!/bin/sh`, `exec node "$(dirname "$0")/install/setup.mjs" "$@"`) and
+`setup.cmd` (`node "%~dp0install\setup.mjs" %*`). It rewrites `.mcp.json`,
+`.agents/mcp_config.json`, `.agents/hooks.json`, `.codex/config.toml`,
+`.codex/hooks.json` and `.zcode/config.json` with the bundle's absolute path. A
+byte comparison would report drift on every run after the first — a check that
+always fails is a check people learn to ignore. `--check` therefore validates
+those files **structurally**.
 
 For `.mcp.json`:
 
 - exactly the servers `pantheon-memory` and `pantheon-resources`, nothing else;
 - each entry has `command`, `args`, `env`, nothing else;
-- `command` ends in `mcp/venv/bin/python3`, `args[0]` ends in
+- `command` ends in `mcp/venv/bin/python3` (or `mcp/venv/Scripts/python.exe`),
+  `args[0]` ends in
   `mcp/servers/<file>.py` — any absolute root is accepted, the suffix is what
   matters;
 - `env.PANTHEON_HOME` and `env.PANTHEON_PROJECT` are non-empty strings;
@@ -312,8 +315,8 @@ excluded because only the excluded vision server imported it. `mcp` and
 `pydantic-settings` are kept as explicit pins even though `fastmcp` pulls both at
 install time: the pin is deliberate, so a fresh install resolves the same
 versions instead of inheriting resolver defaults. `mcp/servers/requirements-mcp.txt`
-stays as a verbatim copy of the source pins for audit; `setup.sh` installs only
-`mcp/requirements.txt`.
+stays as a verbatim copy of the source pins for audit; the installer installs
+only `mcp/requirements.txt`.
 
 `mcp-home/` is what the servers read as `PANTHEON_HOME`. It mirrors the
 **generated** catalogue (`.claude/agents/`, `.claude/skills/*/SKILL.md`) plus
@@ -339,16 +342,23 @@ target, so there is no `type` key, and no `cwd`: the launcher does not inject
 }
 ```
 
-Python **3.11+** is required. Run the bootstrap once per extracted bundle:
+Installing needs **Node 20+** (the runtime the port already requires) and Python
+**3.11+**, found as `PANTHEON_PYTHON`, `python3`, `python` or `py -3`. Run the
+installer once per extracted bundle:
 
 ```sh
-sh mcp/setup.sh           # mcp/venv + pinned deps + resolve .mcp.json
-sh mcp/setup.sh --print   # print the resolved JSON; runs nothing
+./setup.sh                    # mcp/venv + pinned deps + resolve the configs
+./setup.sh --print            # print the resolved JSON; runs nothing
+./setup.sh --platform win32 --print   # render the Windows paths from any host
 ```
 
-`setup.sh` rewrites `.mcp.json` with the absolute bundle path. `--check` does not
-treat that as drift: it validates the file structurally (see the section above).
-`--check` itself never executes shell.
+```bat
+setup.cmd --install-mcp
+```
+
+The installer rewrites the six config files above with the absolute bundle path.
+`--check` does not treat that as drift: it validates them structurally (see the
+section above). `--check` itself never executes Node or Python.
 
 ## Cline target
 
@@ -395,7 +405,7 @@ the prompt is per agent.
 | `.agents/skills/<id>/SKILL.md` (+ `references/`) | copied verbatim | same path and format as the source pack |
 | `.codex/config.toml` | `[mcp_servers.<name>]` with `command`, `args`, `env` | stdio is inferred: no `type`, no `cwd` |
 | `.codex/hooks.json` | one `PreToolUse` group, matcher `Bash\|apply_patch\|Edit\|Write` | writes and shell are the only decisions the guard makes |
-| `codex/setup.sh` | creates the shared `mcp/venv` and resolves both files | `--print` shows the result and changes nothing |
+| `install/setup.mjs` (+ `setup.sh` / `setup.cmd`) | creates the shared `mcp/venv` and resolves both files | one installer for both platforms; `--print` shows the result and changes nothing |
 
 **Writer.** `src/emit/toml.mjs` is hand written: no runtime dependency is added
 to the project. Keys keep insertion order (never sorted), sub-tables are declared
@@ -430,7 +440,7 @@ per-agent restrictions (`apollo`, `gaia`, `iris`, `mnemosyne`) are then
 `instrumented` — instrumentation, not enforcement, and Codex emits no global deny
 list either. A block is exit code `2` with
 the reason on stderr. Codex also requires non-managed hooks to be trusted
-(`/hooks`) before they run. Run `sh codex/setup.sh` once first: until the
+(`/hooks`) before they run. Run `./setup.sh` (or `setup.cmd`) once first: until the
 placeholder is resolved the hook command points at a path that does not exist,
 and Codex reports each matching call as a failed hook run.
 
@@ -444,7 +454,7 @@ authoritative list.
 `--target zcode` ports to the Z.AI harness. A persona is `~/.zcode/agents/
 <name>.md` — camelCase frontmatter, Beta, **user-level only**: there is no
 project-level agent directory, so the bundle ships `agents/*.md` as a payload and
-`zcode/setup.sh --install-agents` copies it where the host reads it. Instructions
+`./setup.sh --install-agents` (`setup.cmd` on Windows) copies it where the host reads it. Instructions
 come from `~/.zcode/AGENTS.md` (global) and the workspace `AGENTS.md`,
 concatenated global-then-workspace, with no directory merge, no `@import` and no
 `CLAUDE.md` at runtime; that file carries the shared instructions only.
@@ -457,7 +467,7 @@ concatenated global-then-workspace, with no directory merge, no `@import` and no
 | `.zcode/config.json` | `mcp.servers` (two stdio servers, no `type`) + `hooks` (`enabled` + `events.PreToolUse`) | the native config; JSON without comments, built as an object and serialised — never concatenated |
 | `commands/<id>.md` | `description` only; target persona named in the body | the `agent:` key does not exist here, and no source command declares an `argument-hint` |
 | `.zcode/hooks/guard-zcode.mjs` + `pantheon-guard.mjs` | adapter + the shared matrix | the adapter normalises the payload and calls `decide()`; no rule is duplicated |
-| `zcode/setup.sh` | resolves the placeholder and **proves the JSON still parses**; `--install-agents` copies `agents/*.md` to `${ZCODE_HOME:-$HOME/.zcode}/agents/` with a `.bak` of every overwritten file; `--dry-run` prints the plan; `--print` resolves without writing | a broken substitution must fail here, not at load time, and unpacking a bundle must never write into a home directory on its own |
+| `install/setup.mjs` (+ wrappers) | resolves the placeholder and **proves the JSON still parses**; `--install-agents` copies `agents/*.md` to `${ZCODE_HOME:-$HOME/.zcode}/agents/` with a `.bak` of every overwritten file; `--dry-run` prints the plan; `--print` resolves without writing | a broken substitution must fail here, not at load time, and unpacking a bundle must never write into a home directory on its own |
 
 The `tools` list uses only the nine names the documentation and the host source
 agree on (`Read`, `Grep`, `Glob`, `Bash`, `Edit`, `Write`, `WebFetch`,
@@ -485,7 +495,7 @@ The host executes hooks from `~/.zcode/cli/config.json` (user scope) and from
 installed plugins. A `hooks` block in a workspace `.zcode/config.json` is ignored
 **as a whole** (`config_project_hooks_ignored`), so the emitted config is a
 working workspace MCP configuration whose hook block only takes effect once the
-same file is installed at user scope. `zcode/setup.sh` prints that command
+same file is installed at user scope. The installer prints that command
 instead of writing outside the bundle; until then the four per-agent rules are
 `prose-only`.
 
@@ -508,9 +518,9 @@ verified against `antigravity.google/docs/rules`, `/docs/subagents`, `/docs/skil
 | `.agents/rules/agent-<id>.md` | `trigger: model_decision` + `description` (the agent's source description verbatim), then the body after the rewrite table | progressive disclosure: the body is pulled in only when the description matches the task |
 | `.agents/rules/agent-zeus-<slug>.md` | one flat rule per `zeus-*` instruction, same frontmatter shape, description from the instruction's own frontmatter | Zeus's body (15,103 B) plus the five `zeus-*` bodies (24,162 B) is 39,265 B — past the 24,000-byte per-file limit. Separate rules keep them scoped without cutting a prompt |
 | `.agents/skills/<name>/SKILL.md` (+ `references/`) | the 25 skills byte for byte, one level deep | the documented workspace skill root; `SKILL.md` frontmatter stays `name` + `description` |
-| `.agents/mcp_config.json` | root `mcpServers`, two stdio servers, `${PANTHEON_BUNDLE_ROOT}` placeholder | one config source for the workflow; `antigravity/setup.sh` resolves it |
+| `.agents/mcp_config.json` | root `mcpServers`, two stdio servers, `${PANTHEON_BUNDLE_ROOT}` placeholder | one config source for the workflow; `install/setup.mjs` resolves it |
 | `.agents/hooks.json` + `.agents/hooks/*.mjs` | one `PreToolUse` hook, matcher covering `run_command` and the three write tools | global policy only — the payload carries no agent identity |
-| `antigravity/setup.sh` | resolves both JSON files, reuses `mcp/venv`, `--print` / `--dry-run`, re-parses the JSON after substitution | a broken rewrite must fail at setup, not at load time |
+| `install/setup.mjs` (+ `setup.sh` / `setup.cmd`) | resolves both JSON files, reuses `mcp/venv`, `--print` / `--dry-run`, re-parses the JSON after substitution | a broken rewrite must fail at install, not at load time |
 | `PORTABILITY.md` | the capability matrix, the status vocabulary, per-file bytes and both limits | the sizes and the degradations are reported as a decision, not discovered later |
 
 **`tools[]` is a real restriction; everything else is reported.** Each agent's
@@ -582,12 +592,13 @@ npm run test:quick    # node --test tests/*.test.mjs
 | `tests/cli.test.mjs` | `--check` drift and no-drift, missing/extra files, idempotency (same dir and different dirs), argument errors, structural `.mcp.json` acceptance and each defect |
 | `tests/quality-gate.test.mjs` | forbidden tokens (`pantheon_`, `hashline_edit`, `todowrite`, `mcp_tools`, `reasoning_effort`) in generated agent frontmatter or tools list |
 | `tests/hooks.test.mjs` | deny-first `settings.json`, hook registration, hook self-test + exit codes, segment-by-segment `iris` rule, enforcement table, `--check` drift on the three guard artefacts |
-| `tests/mcp.test.mjs` | copied server files, generated `requirements.txt` vs source pins, catalogue mirror + frontmatter parity with `mcp_resources.py`, `setup.sh --print`, missing `python3`, §e table, `--check` drift, no credential-shaped value |
+| `tests/mcp.test.mjs` | copied server files, generated `requirements.txt` vs source pins, catalogue mirror + frontmatter parity with `mcp_resources.py`, `setup.sh --print` forwarding to the installer, missing Python, §e table, `--check` drift, no credential-shaped value |
 | `tests/cline.test.mjs` | rule per agent (markdown, no frontmatter, prepend line), body preservation, workflows, skills outside the rules tree, measured context table and 60k warning, `--agents`, the IR-only import guard (and a check that the guard is not vacuous), CLI write/idempotency/drift |
 | `tests/toml.test.mjs` | TOML writer: insertion order, nested tables, arrays of tables, literal/basic multi-line bodies (`'''` fallback, trailing quote), CRLF and control chars, idempotency, 15 KiB body, loud failure on unsupported values — every case parsed back with `smol-toml` |
+| `tests/installer.test.mjs` | `--platform win32 --print` (`Scripts/python.exe`, `USERPROFILE`), POSIX `bin/python3` + `homedir`, Python discovery order and `PANTHEON_PYTHON` precedence, no-interpreter failure, no-MCP bundle, `--print`/`--dry-run` write nothing, `--install-mcp` merge/backup/idempotency in a temp home, all six placeholder files on both platforms, wrapper contents |
 | `tests/codex.test.mjs` | one TOML per agent with three fields and no policy key, rewritten-body preservation, `zeus-*` only in `zeus.toml`, `AGENTS.md` contents and byte measurement, skills, `config.toml`/`hooks.json` shape, hook assets (core copied, no rule duplication), adapter self-test in the bundle, `setup.sh --print`, structural `--check` acceptance and each defect, `--agents`, edge source without `src/mcp/`, IR-only import guard |
 | `tests/antigravity.test.mjs` | `AGENTS.md` with no frontmatter and the six shared blocks only, one flat `model_decision` rule per agent with the IR description, `zeus-*` as their own rules and never inlined, no nested rule or `rules.json`, 14 agents with exactly the documented frontmatter keys, `tools[]` as the capability mapping and never permission vocabulary, an out-of-list tool failing the build, `commandExecutionPolicy` `off`/`sandbox`, per-agent `skills[]` filtered to shipped ids as documented paths, the 25-skill tree, `mcp_config.json` and `hooks.json` shape, the guard self-test in the bundle plus stdout-JSON/exit-0 contract, `setup.sh --print`/`--dry-run`, structural `--check` acceptance and each defect, invalid trigger / empty description / oversize rule / oversize `AGENTS.md` each failing the build, measured limits and the status vocabulary, `--agents`, edge source without `src/mcp/`, IR-only import guard (and a non-vacuous guard), CLI write/idempotency/drift |
-| `tests/zcode.test.mjs` | one `agents/<id>.md` per persona with camelCase `name`/`description`/`tools` and a closed tool-name allowlist, body preservation through the rewrite table, `AGENTS.md` holding the six shared blocks only and staying under 20 000 bytes, `zeus-*` inside `zeus.md` only, measured chars/tokens, skills under the compatibility root with no duplicate root, JSON config shape (MCP + one `PreToolUse` process hook, no comment marker), command frontmatter without `agent:` or an invented `argument-hint`, hook assets (core copied, no rule duplication), adapter self-test in the bundle, `setup.sh --print` / `--dry-run` / `--install-agents` (no home write without the flag, `.bak` on overwrite) and the JSON re-parse failure on a hostile path, structural `--check` acceptance and each defect plus agent-file drift, `--agents`, hook-only config for a source without `src/mcp/`, IR-only import guard |
+| `tests/zcode.test.mjs` | one `agents/<id>.md` per persona with camelCase `name`/`description`/`tools` and a closed tool-name allowlist, body preservation through the rewrite table, `AGENTS.md` holding the six shared blocks only and staying under 20 000 bytes, `zeus-*` inside `zeus.md` only, measured chars/tokens, skills under the compatibility root with no duplicate root, JSON config shape (MCP + one `PreToolUse` process hook, no comment marker), command frontmatter without `agent:` or an invented `argument-hint`, hook assets (core copied, no rule duplication), adapter self-test in the bundle, `setup.sh --print` / `--dry-run` / `--install-agents` (no home write without the flag, `.bak` on overwrite) and the escaped quote in a hostile path, structural `--check` acceptance and each defect plus agent-file drift, `--agents`, hook-only config for a source without `src/mcp/`, IR-only import guard |
 
 The real-pack tests read `.sources/pantheon-opencode` (gitignored, read-only
 fixture). Synthetic edge cases live in `tests/fixtures/edge-source/` and never

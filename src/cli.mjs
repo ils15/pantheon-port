@@ -2,10 +2,10 @@
  * CLI plumbing: argument parsing, tree writing and drift checks.
  *
  * Everything is compared byte for byte, with two documented exceptions: the
- * files `setup.sh` rewrites carry the bundle's absolute path, so they are
- * compared structurally instead — `.mcp.json` for Claude Code, `.codex/config.toml`
- * and `.codex/hooks.json` for Codex, `.zcode/config.json` for zcode. A check that
- * fires after every setup run is a check nobody reads.
+ * files `install/setup.mjs` rewrites carry the bundle's absolute path, so they
+ * are compared structurally instead — `.mcp.json` for Claude Code,
+ * `.codex/config.toml` and `.codex/hooks.json` for Codex, `.zcode/config.json`
+ * for zcode. A check that fires after every install run is a check nobody reads.
  *
  * @module cli
  */
@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { buildAntigravity } from './emit/antigravity.mjs';
 import { readAntigravityGuardAssets } from './emit/antigravity-assets.mjs';
+import { readInstallerAsset } from './emit/installer-assets.mjs';
 import {
   validateAntigravityHooks,
   validateAntigravityMcpConfig,
@@ -191,7 +192,7 @@ export function listFiles(root) {
  * Compare an expected file map with the tree on disk.
  *
  * `.mcp.json` is validated structurally: any absolute bundle root is accepted,
- * because `mcp/setup.sh` substitutes one on install and a byte comparison would
+ * because `install/setup.mjs` substitutes one on install and a byte comparison would
  * report permanent drift. Every other file is compared byte for byte.
  *
  * A structural validator receives the template this run generated alongside the
@@ -240,8 +241,8 @@ const USAGE = [
   '`--check` compares byte for byte except the files an installed bundle rewrites:',
   '`.mcp.json` (Claude Code), `.codex/config.toml` + `.codex/hooks.json` (Codex),',
   '`.zcode/config.json` (zcode) and `.agents/mcp_config.json` + `.agents/hooks.json`',
-  '(Antigravity). Those are validated structurally, because `setup.sh` substitutes an',
-  'absolute bundle path into them.',
+  '(Antigravity). Those are validated structurally, because `install/setup.mjs`',
+  'substitutes an absolute bundle path into them.',
 ].join('\n');
 
 /**
@@ -249,8 +250,8 @@ const USAGE = [
  *
  * Claude Code reads the source tree through its own parse layer (it predates the
  * IR); Cline, Codex and zcode take the IR bundle their emitters were built
- * around. The guard assets are read here, at the boundary, because those
- * emitters themselves must stay filesystem-free.
+ * around. The guard assets and the installer source are read here, at the
+ * boundary, because those emitters themselves must stay filesystem-free.
  *
  * @param {string} target
  * @param {string} source absolute path to the source checkout
@@ -259,16 +260,18 @@ const USAGE = [
  */
 function buildTarget(target, source, agents) {
   if (target === 'cline') return buildCline(buildIr(source, { agents }));
+  // One installer source for every target that ships resolvable configuration.
+  const installer = readInstallerAsset();
   if (target === 'codex') {
-    return buildCodex(buildIr(source, { agents }), { guard: readCodexGuardAssets() });
+    return buildCodex(buildIr(source, { agents }), { guard: readCodexGuardAssets(), installer });
   }
   if (target === 'zcode') {
-    return buildZcode(buildIr(source, { agents }), { guard: readZcodeGuardAssets() });
+    return buildZcode(buildIr(source, { agents }), { guard: readZcodeGuardAssets(), installer });
   }
   if (target === 'antigravity') {
-    return buildAntigravity(buildIr(source, { agents }), { guard: readAntigravityGuardAssets() });
+    return buildAntigravity(buildIr(source, { agents }), { guard: readAntigravityGuardAssets(), installer });
   }
-  return buildClaudeCode(source, { agents });
+  return buildClaudeCode(source, { agents, installer });
 }
 
 /**

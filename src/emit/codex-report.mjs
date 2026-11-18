@@ -218,7 +218,9 @@ export function renderCodexReport(report) {
   push();
   push('Two target-specific limits: the guard is a `node` script, so Node must be on');
   push('`PATH`, and Codex requires non-managed hooks to be reviewed and trusted');
-  push('(`/hooks`) before they run. Run `sh codex/setup.sh` once first: until the');
+  push('(`/hooks`) before they run. Run `./setup.sh` (or `setup.cmd`) once first: both');
+  push('need **Node 20+**, and the installer builds the shared `mcp/venv` with Python');
+  push('3.11+ found as `python3`, `python` or `py -3`. Until the');
   push('placeholder is resolved the command names a path that does not exist, and');
   push('Codex reports that hook run as failed for every matching tool call instead of');
   push('enforcing anything.');
@@ -226,7 +228,7 @@ export function renderCodexReport(report) {
   push('**A hook without trust does not run.** The `/hooks` approval is bound to the');
   push('script hash: regenerating the bundle or editing the hook asks for approval');
   push('again. While trust is missing, no rule fires and every per-specialist');
-  push('restriction is `prose-only`, not `instrumented`. `sh codex/setup.sh` prints this');
+  push('restriction is `prose-only`, not `instrumented`. The installer prints this');
   push('reminder at the end, and `codex/README.md` states it before anything else.');
   push('`--dangerously-bypass-hook-trust` exists but is **not recommended**: it removes');
   push('the review step that makes the hook trustworthy.');
@@ -247,10 +249,10 @@ export function renderCodexReport(report) {
   push('- **`CLAUDE.md`.** Same content as `AGENTS.md` would be, at a path the target');
   push('  does not read.');
   if (report.mcp.servers.length === 0) {
-    push('- **MCP bundle, `config.toml` and `setup.sh`.** This source has no');
+    push('- **MCP bundle and `config.toml`.** This source has no');
     push('  `src/mcp/`, so there is no server to declare and no venv to create. The');
-    push('  hook file is still emitted, but its placeholder is never resolved: it stays');
-    push('  inert rather than pointing at a path that cannot exist.');
+    push('  hook file is still emitted, and the installer still resolves its');
+    push('  placeholder; only the venv step is skipped.');
   }
   push();
   push('MCP servers deliberately left out of the bundle, with the real reason:');

@@ -135,7 +135,7 @@ export const MCP_EXCLUDED_SERVERS = Object.freeze([
 ]);
 
 /**
- * Placeholder for the bundle root in `.mcp.json`. `mcp/setup.sh` resolves it to
+ * Placeholder for the bundle root in `.mcp.json`. `install/setup.mjs` resolves it to
  * the absolute bundle path; a relative path cannot resolve a server entrypoint.
  */
 export const MCP_BUNDLE_PLACEHOLDER = '${PANTHEON_BUNDLE_ROOT}';
@@ -147,8 +147,20 @@ export const MCP_BUNDLE_DIR = 'mcp';
 export const MCP_HOME_DIR = 'mcp-home';
 
 /**
+ * Venv interpreters a server entry may resolve to: POSIX first, Windows second.
+ * The installer rewrites one into the other, so a structurally checked config
+ * has to accept both — anything else would report Windows drift as a defect.
+ *
+ * @type {readonly string[]}
+ */
+export const MCP_VENV_PYTHON_SUFFIXES = Object.freeze([
+  `${MCP_BUNDLE_DIR}/venv/bin/python3`,
+  `${MCP_BUNDLE_DIR}/venv/Scripts/python.exe`,
+]);
+
+/**
  * Generated requirements file for the bundle: the direct imports of the five
- * shipped Python files only. Lives next to `setup.sh`; the verbatim source copy
+ * shipped Python files only. Lives next to the installer; the verbatim source copy
  * (`servers/requirements-mcp.txt`) stays in the bundle for auditing.
  */
 export const MCP_REQUIREMENTS_FILE = 'requirements.txt';
@@ -452,11 +464,9 @@ export const CODEX_AGENTS_MD = 'AGENTS.md';
  */
 export const CODEX_AGENTS_MD_MAX_BYTES = 32768;
 
-/** Bootstrap script that resolves the placeholder paths and creates the venv. */
-export const CODEX_SETUP_PATH = 'codex/setup.sh';
-
 /**
- * Install note shipped next to `codex/setup.sh`. Not a host-read path: it states
+ * Install note shipped next to the bundle wrappers (`setup.sh` / `setup.cmd`).
+ * Not a host-read path: it states
  * the run → trust → use order, because a non-managed hook does not run until the
  * user approves it in `/hooks`.
  */
@@ -467,7 +477,7 @@ export const AGENT_SCOPED_PREFIX = 'zeus-';
 
 /**
  * zcode layout. One markdown file per persona under `agents/`, installed at
- * **user scope only** (`~/.zcode/agents/<name>.md`) by `zcode/setup.sh
+ * **user scope only** (`~/.zcode/agents/<name>.md`) by `install/setup.mjs
  * --install-agents`; the shared instructions keep the single hierarchical
  * `AGENTS.md`; skills keep the `.agents/skills/` compatibility root; MCP and
  * hooks both live in the single `.zcode/config.json`.
@@ -544,9 +554,6 @@ export const ZCODE_HOOK_PATH = '.zcode/hooks/guard-zcode.mjs';
 
 /** Shared rule matrix, copied byte for byte next to the adapter. */
 export const ZCODE_CORE_PATH = '.zcode/hooks/pantheon-guard.mjs';
-
-/** Bootstrap script: resolves the placeholder and creates the shared venv. */
-export const ZCODE_SETUP_PATH = 'zcode/setup.sh';
 
 /**
  * `PreToolUse` matcher: the documented built-in tool names this guard decides
@@ -645,7 +652,7 @@ export const ANTIGRAVITY_SKILL_DIR = '.agents/skills';
  * `.agents/mcp_config.json` as a workspace source and marks it “Available on:
  * Antigravity App, Antigravity CLI”. The global file
  * (`~/.gemini/config/mcp_config.json`) remains the fallback scope, which is what
- * `antigravity/setup.sh --install-mcp` merges into.
+ * `install/setup.mjs --install-mcp` merges into.
  */
 export const ANTIGRAVITY_MCP_CONFIG_PATH = '.agents/mcp_config.json';
 
@@ -658,13 +665,10 @@ export const ANTIGRAVITY_HOOK_PATH = '.agents/hooks/guard-antigravity.mjs';
 /** Shared rule matrix, copied byte for byte next to the adapter. */
 export const ANTIGRAVITY_CORE_PATH = '.agents/hooks/pantheon-guard.mjs';
 
-/** Bootstrap script: resolves the placeholder and creates the shared venv. */
-export const ANTIGRAVITY_SETUP_PATH = 'antigravity/setup.sh';
-
 /**
  * Short install note shipped with the bundle. Not a host-read path: it documents
- * the placeholder and the required generate → `setup.sh` → use order next to the
- * script that resolves it.
+ * the placeholder and the required generate → install → use order next to the
+ * wrappers that start the installer.
  */
 export const ANTIGRAVITY_README_PATH = 'antigravity/README.md';
 

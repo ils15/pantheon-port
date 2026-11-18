@@ -157,10 +157,15 @@ export function renderZcodeReport(report) {
   push('**global / user-level** agents stored under `~/.zcode/agents/`; creating or');
   push('editing workspace / project-level subagents from Settings is not available.');
   push('The bundle therefore cannot rely on the workspace tree: `agents/` is a payload,');
-  push('and `zcode/setup.sh --install-agents` copies it into');
+  push('and `./setup.sh --install-agents` (`setup.cmd` on Windows) copies it into');
   push('`${ZCODE_HOME:-$HOME/.zcode}/agents/`, backing up every file it overwrites as');
-  push('`<name>.bak` first. Without that flag the script does not touch the home');
+  push('`<name>.bak` first. Without that flag the installer does not touch the home');
   push('directory at all, and it prints the command instead of running it.');
+  push();
+  push('Both wrappers need **Node 20+** to run the installer. When the bundle ships');
+  push('the Python servers, the installer also needs Python 3.11+ (`PANTHEON_PYTHON`,');
+  push('`python3`, `python` or, on Windows, `py -3`) and builds `mcp/venv` with');
+  push('`bin/python3` on POSIX and `Scripts/python.exe` on Windows.');
   push();
   push('Consequences of that scope, stated rather than glossed over: the files are');
   push('shared by every project on the machine, an install overwrites a same-named');
@@ -235,7 +240,7 @@ export function renderZcodeReport(report) {
   push('a hook block that only takes effect once the same file is installed at');
   push('`~/.zcode/cli/config.json`. Until then the four per-agent rules above are');
   push('`prose-only` — not because the hook is wrong, but because the host never runs it');
-  push('at project scope. `zcode/setup.sh` prints the exact install command instead of');
+  push('at project scope. The installer prints the exact command instead of');
   push('writing outside the bundle.');
   push();
   push('Some builds also gate project hooks behind a trust review (`zcode hooks trust');
@@ -252,7 +257,7 @@ export function renderZcodeReport(report) {
   push();
   push('Two target-specific limits: the hook is a `process` executor running `node`, so');
   push('Node must be on `PATH`; and the placeholder in `.zcode/config.json` must be');
-  push('resolved by `zcode/setup.sh` before the hook can start, which is why a bundle');
+  push('resolved by `install/setup.mjs` before the hook can start, which is why a bundle');
   push('that ships without `src/mcp/` still emits the config — the hook does not depend');
   push('on Python.');
   push();

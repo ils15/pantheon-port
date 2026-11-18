@@ -10,6 +10,7 @@ import test from 'node:test';
 import yaml from 'js-yaml';
 import { run } from '../src/cli.mjs';
 import { buildClaudeCode } from '../src/emit/claude-code.mjs';
+import { readInstallerAsset } from '../src/emit/installer-assets.mjs';
 import {
   MCP_EXCLUDED_SERVERS,
   MCP_REQUIREMENTS_PACKAGES,
@@ -25,7 +26,7 @@ let built = null;
 function real() {
   if (built === null) {
     requireRealSource();
-    built = buildClaudeCode(sourceDir);
+    built = buildClaudeCode(sourceDir, { installer: readInstallerAsset() });
   }
   return built;
 }
@@ -119,12 +120,12 @@ test('requirements.txt pins the direct imports plus the two explicit pins', () =
   assert.match(text, /explicit on purpose/, 'the header explains the explicit pins');
 });
 
-test('setup.sh installs the generated file and the audit copy stays verbatim', () => {
+test('the installer installs the generated file and the audit copy stays verbatim', () => {
   const { files } = real();
-  const setup = artifact('mcp/setup.sh');
+  const setup = artifact('install/setup.mjs');
 
-  assert.match(setup, /-r "\$script_dir\/requirements\.txt"/);
-  assert.doesNotMatch(setup, /requirements-mcp\.txt/, 'setup installs the pruned file only');
+  assert.match(setup, /mcp\/requirements\.txt/, 'the installer names the pruned file');
+  assert.doesNotMatch(setup, /requirements-mcp\.txt/, 'the installer never installs the audit copy');
 
   assert.equal(
     files.get('mcp/servers/requirements-mcp.txt'),
@@ -195,15 +196,13 @@ test('the mirrored catalogue parses the way mcp_resources.py reads it', () => {
   }
 });
 
-test('setup.sh is valid POSIX sh and --print resolves the bundle root without side effects', () => {
+test('setup.sh forwards to the installer and --print resolves the bundle root without side effects', () => {
   const out = writtenTree();
-  const script = path.join(out, 'mcp/setup.sh');
-
-  const syntax = spawnSync('sh', ['-n', script], { encoding: 'utf8' });
-  assert.equal(syntax.status, 0, syntax.stderr);
+  const wrapper = path.join(out, 'setup.sh');
+  assert.equal(spawnSync('sh', ['-n', wrapper], { encoding: 'utf8' }).status, 0, 'wrapper is POSIX sh');
 
   const before = fs.readFileSync(path.join(out, '.mcp.json'), 'utf8');
-  const printed = spawnSync('sh', [script, '--print'], { encoding: 'utf8' });
+  const printed = spawnSync('sh', [wrapper, '--print'], { encoding: 'utf8' });
   assert.equal(printed.status, 0, printed.stderr);
 
   const resolved = JSON.parse(printed.stdout);
@@ -219,40 +218,18 @@ test('setup.sh is valid POSIX sh and --print resolves the bundle root without si
   assert.ok(!fs.existsSync(path.join(out, 'mcp/venv')), '--print creates no venv');
 });
 
-/**
- * A PATH with only the external tools `--print` needs, so a stray `python3`
- * lookup would fail the test.
- */
-function minimalPath() {
-  const bin = tempDir('pantheon-mcp-bin-');
-  for (const tool of ['dirname', 'sed']) {
-    const resolved = spawnSync('sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' });
-    assert.equal(resolved.status, 0, `${tool} must exist for the test`);
-    fs.symlinkSync(resolved.stdout.trim(), path.join(bin, tool));
-  }
-  return bin;
-}
-
-/** Absolute shell path: the restricted PATH cannot resolve `sh` itself. */
-function shellPath() {
-  const resolved = spawnSync('sh', ['-c', 'command -v sh'], { encoding: 'utf8' });
-  assert.equal(resolved.status, 0);
-  return resolved.stdout.trim();
-}
-
-test('setup.sh --print runs no interpreter, and a missing python3 fails loudly', () => {
+test('--print runs no interpreter, and a bundle with servers fails loudly without Python', () => {
   const out = writtenTree();
-  const script = path.join(out, 'mcp/setup.sh');
-  const env = { ...process.env, PATH: minimalPath() };
-  const sh = shellPath();
+  const installer = path.join(out, 'install', 'setup.mjs');
+  const env = { ...process.env, PATH: '/nonexistent', PANTHEON_PYTHON: '' };
 
-  const printed = spawnSync(sh, [script, '--print'], { encoding: 'utf8', env });
+  const printed = spawnSync(process.execPath, [installer, '--print'], { encoding: 'utf8', env });
   assert.equal(printed.status, 0, printed.stderr ?? '');
   assert.match(printed.stdout, /"mcpServers"/);
 
-  const failed = spawnSync(sh, [script], { encoding: 'utf8', env });
-  assert.equal(failed.status, 1, 'no python3 must stop the install');
-  assert.match(failed.stderr ?? '', /python3 not found/);
+  const failed = spawnSync(process.execPath, [installer], { encoding: 'utf8', env });
+  assert.equal(failed.status, 1, 'no interpreter must stop the install');
+  assert.match(failed.stderr ?? '', /no usable Python found/);
   assert.ok(!fs.existsSync(path.join(out, 'mcp/venv')), 'nothing was installed');
 });
 
@@ -274,6 +251,7 @@ test('PORTABILITY.md §e grades all five servers with the real reason', () => {
   }
   assert.match(section, /Python 3\.11\+/);
   assert.match(section, /setup\.sh/);
+  assert.match(section, /setup\.cmd/, 'the Windows wrapper is named');
   assert.match(section, /self-service script execution/, 'code_mode reason is the approval gate');
   assert.match(section, /ai\.opencode\/sessionID/, 'persistence reason names the missing field');
   assert.match(section, /Zen endpoint/, 'vision reason names the endpoint dependency');

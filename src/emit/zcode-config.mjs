@@ -10,7 +10,7 @@
  *    `env`, optional `enable`) and `hooks` (`enabled` + `events.<Event>`). No
  *    `features`, no `permission`, no key whose effect this port cannot name.
  *
- * The structural check `--check` runs after `setup.sh` resolves the placeholder
+ * The structural check `--check` runs after `install/setup.mjs` resolves the placeholder
  * lives in `./zcode-validate.mjs`.
  *
  * @module emit/zcode-config
@@ -25,7 +25,7 @@ import {
   ZCODE_HOOK_PATH,
 } from '../vocab/tables.mjs';
 
-/** Placeholder resolved by `zcode/setup.sh`. */
+/** Placeholder resolved by `install/setup.mjs`. */
 const ZCODE_PLACEHOLDER = MCP_BUNDLE_PLACEHOLDER;
 
 /** Hook executor: `process` runs `command` + `args` through argv, no shell. */

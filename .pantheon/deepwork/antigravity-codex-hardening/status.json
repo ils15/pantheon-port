@@ -1,16 +1,16 @@
 {
   "slug": "antigravity-codex-hardening",
-  "updated_at": "2026-11-18T08:01:30-03:00",
+  "updated_at": "2026-11-18T08:09:11-03:00",
   "writer": "hermes",
-  "heartbeat_at": "2026-11-18T08:01:30-03:00",
+  "heartbeat_at": "2026-11-18T08:09:11-03:00",
   "phase": {
-    "id": "F3",
-    "title": "Hardening Codex",
+    "id": "F5",
+    "title": "Instalador multiplataforma",
     "status": "done"
   },
   "task": {
-    "id": "F3-T1",
-    "title": "C-1..C-3 implementados; C-4 adiado por C5 não verificado",
+    "id": "F5-T4",
+    "title": "installer.mjs + wrappers + testes + estado",
     "owner": "hermes",
     "status": "done"
   },
@@ -45,6 +45,13 @@
       "title": "Gate",
       "status": "pending",
       "owner": "themis"
+    },
+    {
+      "id": "F5",
+      "title": "Instalador multiplataforma (amendment)",
+      "status": "done",
+      "owner": "hermes",
+      "note": "setup.sh POSIX trocado por install/setup.mjs + setup.sh/setup.cmd; --check fecha nos 5"
     }
   ],
   "acceptance": [
@@ -197,6 +204,56 @@
       "duration_ms": 787,
       "output_digest": null,
       "notes": "tests 23 / pass 23 / fail 0 (eram 20 antes de F3); no drift: 110 files match dist/codex (109 + codex/README.md); guard self-test 21 passed, 0 failed."
+    },
+    {
+      "id": "F5-A1",
+      "kind": "test",
+      "command": "node --test tests/*.test.mjs",
+      "status": "pass",
+      "ran_at": "2026-11-18T08:09:11-03:00",
+      "duration_ms": 1026,
+      "output_digest": null,
+      "notes": "tests 180 / pass 180 / fail 0. Eram 169 antes de F5; +11 de tests/installer.test.mjs. Nenhum teste do instalador usa o home real: HOME/USERPROFILE/ZCODE_HOME/CODEX_HOME/PANTHEON_PYTHON sempre apontam para mkdtemp."
+    },
+    {
+      "id": "F5-A2",
+      "kind": "command",
+      "command": "build dos 5 alvos + node bin/port.mjs --target <t> --check",
+      "status": "pass",
+      "ran_at": "2026-11-18T08:09:11-03:00",
+      "duration_ms": 321,
+      "output_digest": null,
+      "notes": "no drift: claude-code 120 | cline 64 | codex 112 | zcode 118 | antigravity 131. Os 4 setup.sh por alvo foram removidos dos dist; o total sobe 2 por bundle (install/setup.mjs + setup.sh + setup.cmd no lugar de <alvo>/setup.sh)."
+    },
+    {
+      "id": "F5-A3",
+      "kind": "command",
+      "command": "node <bundle>/hooks/**/guard-*.mjs --self-test (4 alvos)",
+      "status": "pass",
+      "ran_at": "2026-11-18T08:09:11-03:00",
+      "duration_ms": null,
+      "output_digest": null,
+      "notes": "pantheon-guard 58 passed, guard-codex 21, guard-zcode 25, guard-antigravity 28; 0 failed em todos, exit=0."
+    },
+    {
+      "id": "F5-A4",
+      "kind": "command",
+      "command": "node dist/antigravity/install/setup.mjs --print && node dist/antigravity/install/setup.mjs --platform win32 --print",
+      "status": "pass",
+      "ran_at": "2026-11-18T08:09:11-03:00",
+      "duration_ms": 59,
+      "output_digest": null,
+      "notes": "Ambos exit=0. posix: mcp/venv/bin/python3. win32: mcp/venv/Scripts/python.exe em ambos os servidores; home lido de USERPROFILE e normalizado (C:/Users/example na execucao de evidencia). Nada foi escrito."
+    },
+    {
+      "id": "F5-A5",
+      "kind": "manual",
+      "command": "stat -c %Y $HOME/{.gemini,.claude,.codex,.zcode} antes/depois de node --test tests/installer.test.mjs",
+      "status": "pass",
+      "ran_at": "2026-11-18T08:09:11-03:00",
+      "duration_ms": null,
+      "output_digest": null,
+      "notes": "Mtimes identicos antes e depois: 1794989018 / 1788004635 / 1794994625 / 1792841906. O home real nao foi lido nem escrito durante os testes."
     }
   ],
   "evidence": [

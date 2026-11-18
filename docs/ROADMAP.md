@@ -10,8 +10,8 @@ nada aqui deve ser lido como capacidade verificada do host alvo.
 
 - Hoje o bundle Claude Code carrega 2 servidores Python (`memory_mcp.py`,
   `mcp_resources.py`) + 3 módulos de apoio, exigindo **Python 3.11 + venv**
-  criada por `mcp/setup.sh`. Esse é o único atrito de instalação que o
-  OpenCode não cobrava.
+  criada pelo instalador `install/setup.mjs` (iniciado por `setup.sh`/`setup.cmd`).
+  Esse é o único atrito de instalação que o OpenCode não cobrava.
 - O host alvo já é Node-based, e o próprio `pantheon-port` é ESM/Node sem build
   step — então TypeScript unifica a linguagem do projeto inteiro.
 - Rust foi considerado e descartado por ora: só volta a fazer sentido se for
@@ -40,7 +40,7 @@ Critérios de aceitação da migração:
 | Paridade de tools/resources | 1:1 com os servidores Python, mesmos nomes |
 | Banco SQLite | mesmos nomes de arquivo e mesmo schema, para não invalidar dados existentes |
 | Instalação | nenhuma dependência de compilação nativa no install |
-| Python | `mcp/setup.sh` deixa de ser obrigatório |
+| Python | `install/setup.mjs` deixa de ser obrigatório |
 
 Risco aceito: se FTS5 não estiver disponível em nenhum candidato, a decisão
 volta para a mesa — não se reimplementa ranking BM25 em JS como paliativo.
@@ -81,8 +81,8 @@ fonte que a alimenta (agente, fase, sessão ou apenas total).
 | ordem | alvo | estado | o que muda no compilador |
 |---|---|---|---|
 | 1 | Cline | **implementado** (`--target cline`) | mantém granularidade por agente; arquivo markdown com extensão `.md` (o loader só lê `.md`/`.markdown`/`.txt`), sem frontmatter, agente único (sem subagentes), sem tools; workflows em `.clinerules/workflows/`; custo de contexto medido e orçamento de 60k caracteres |
-| 2 | Codex | **implementado** (`--target codex`) | um `.toml` por agente (só `name`/`description`/`developer_instructions` — política não é por agente), `AGENTS.md` só com as instructions compartilhadas (as 5 `zeus-*` vão para `zeus.toml`), skills em `.agents/skills/`, MCP e hooks em `.codex/config.toml`/`hooks.json`, `codex/setup.sh` resolvendo o placeholder, escritor de TOML próprio e guard com normalizador que reusa a matriz |
-| 3 | zcode (Z.AI) | **implementado** (`--target zcode`) | sem artefato por agente que um bundle possa instalar, então as 14 personas viram seções de um `AGENTS.md` único (as 5 `zeus-*` dentro da seção do zeus); skills em `.agents/skills/` (raiz compatível) e **não** também em `.zcode/skills/`; `.zcode/config.json` com `mcp.servers` + `hooks` (JSON gerado como objeto, sem comentários); `.agents/mcp.json` **não** emitido (`.zcode` vence sem merge); `zcode/setup.sh` revalida o JSON depois da substituição; guard com normalizador que reusa a matriz, `instrumented` só com binding explícito |
+| 2 | Codex | **implementado** (`--target codex`) | um `.toml` por agente (só `name`/`description`/`developer_instructions` — política não é por agente), `AGENTS.md` só com as instructions compartilhadas (as 5 `zeus-*` vão para `zeus.toml`), skills em `.agents/skills/`, MCP e hooks em `.codex/config.toml`/`hooks.json`, `install/setup.mjs` resolvendo o placeholder, escritor de TOML próprio e guard com normalizador que reusa a matriz |
+| 3 | zcode (Z.AI) | **implementado** (`--target zcode`) | sem artefato por agente que um bundle possa instalar, então as 14 personas viram seções de um `AGENTS.md` único (as 5 `zeus-*` dentro da seção do zeus); skills em `.agents/skills/` (raiz compatível) e **não** também em `.zcode/skills/`; `.zcode/config.json` com `mcp.servers` + `hooks` (JSON gerado como objeto, sem comentários); `.agents/mcp.json` **não** emitido (`.zcode` vence sem merge); `install/setup.mjs` revalida o JSON depois da substituição; guard com normalizador que reusa a matriz, `instrumented` só com binding explícito |
 | 4 | Zed | futuro | rules + context servers (MCP), sem noção de subagente por arquivo; a verificar |
 
 Consequência arquitetural: o IR atual assumia **um artefato por agente** e nenhuma
@@ -93,7 +93,7 @@ IR** (`bundle.mcp`), para que o emitter continue sem tocar no filesystem nem em
 `src/parse/`. Ambos existem; o teste arquitetural cobre o Codex do mesmo jeito que
 o Cline. zcode foi além: como o alvo não tem artefato por agente, o IR existente
 bastou — o que ele exigiu foi um **terceiro formato de config** (JSON gerado como
-objeto, não por concatenação), um `setup.sh` que revalida o JSON depois da
+objeto, não por concatenação), um instalador que revalida o JSON depois da
 substituição e a decisão explícita de **não** emitir `.agents/mcp.json` nem
 `.zcode/skills/`, para não criar duas fontes de verdade no mesmo escopo.
 
@@ -142,8 +142,8 @@ Checklist, em ordem:
 2. Prova do `agent_type` pelo modo `--log` do guard (Claude Code) e do payload
    real pelo `--log` do adaptador (Codex). Mesmo provado, o status continua
    `instrumented` (binding opt-in por chamada), não enforcement.
-3. Validar MCP ponta a ponta (`setup.sh` → venv → tool responde), com Python 3.11
-   disponível.
+3. Validar MCP ponta a ponta (`setup.sh`/`setup.cmd` → venv → tool responde), com
+   Python 3.11 disponível.
 4. Só depois: novo alvo.
 
 Critério de saída: os três primeiros itens verificados e registrados com data e

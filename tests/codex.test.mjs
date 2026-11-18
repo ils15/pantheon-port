@@ -17,6 +17,8 @@ import { run } from '../src/cli.mjs';
 import { readCodexGuardAssets } from '../src/emit/codex-assets.mjs';
 import { CODEX_HOOK_MATCHER } from '../src/emit/codex-config.mjs';
 import { buildCodex, instructionId } from '../src/emit/codex.mjs';
+import { readInstallerAsset } from '../src/emit/installer-assets.mjs';
+import { INSTALLER_PATH, SETUP_CMD_PATH, SETUP_SH_PATH } from '../src/emit/installer-wrap.mjs';
 import { validateCodexConfig, validateCodexHooks } from '../src/emit/codex-validate.mjs';
 import { buildIr } from '../src/ir/build.mjs';
 import {
@@ -24,7 +26,6 @@ import {
   CODEX_AGENTS_MD_MAX_BYTES,
   CODEX_AGENT_DIR,
   CODEX_README_PATH,
-  CODEX_SETUP_PATH,
   CODEX_SKILL_DIR,
 } from '../src/vocab/tables.mjs';
 import {
@@ -46,7 +47,7 @@ function real() {
   if (built === null || bundle === null) {
     requireRealSource();
     bundle = buildIr(sourceDir);
-    built = buildCodex(bundle, { guard: readCodexGuardAssets() });
+    built = buildCodex(bundle, { guard: readCodexGuardAssets(), installer: readInstallerAsset() });
   }
   return built;
 }
@@ -322,19 +323,18 @@ test('the emitted adapter passes its own matrix in the generated bundle', () => 
   assert.match(unbound.stderr, /agent_type ausente/);
 });
 
-test('codex/setup.sh is POSIX sh and --print resolves both files without side effects', () => {
+test('setup.sh forwards to the Node installer and --print resolves both files without side effects', () => {
   const out = tempDir();
   assert.equal(run(['--source', sourceDir, '--out', out, '--target', 'codex']).exitCode, 0);
-  const script = path.join(out, CODEX_SETUP_PATH);
-
-  const syntax = spawnSync('sh', ['-n', script], { encoding: 'utf8' });
-  assert.equal(syntax.status, 0, syntax.stderr);
+  assert.ok(fs.existsSync(path.join(out, INSTALLER_PATH)), 'the shared installer ships');
+  assert.ok(fs.existsSync(path.join(out, SETUP_SH_PATH)), 'the POSIX wrapper ships');
+  assert.ok(fs.existsSync(path.join(out, SETUP_CMD_PATH)), 'the Windows wrapper ships');
 
   const before = {
     config: fs.readFileSync(path.join(out, '.codex/config.toml'), 'utf8'),
     hooks: fs.readFileSync(path.join(out, '.codex/hooks.json'), 'utf8'),
   };
-  const printed = spawnSync('sh', [script, '--print'], { encoding: 'utf8' });
+  const printed = spawnSync('sh', [path.join(out, SETUP_SH_PATH), '--print'], { encoding: 'utf8' });
   assert.equal(printed.status, 0, printed.stderr);
   assert.match(printed.stdout, /=== \.codex\/config\.toml ===/);
   assert.match(printed.stdout, /=== \.codex\/hooks\.json ===/);
@@ -346,28 +346,30 @@ test('codex/setup.sh is POSIX sh and --print resolves both files without side ef
   assert.ok(!fs.existsSync(path.join(out, 'mcp/venv')), '--print creates no venv');
 });
 
-test('codex/setup.sh ends with the hook-trust instruction', () => {
+test('the installer ends with the hook-trust instruction', () => {
   const out = tempDir();
   assert.equal(run(['--source', sourceDir, '--out', out, '--target', 'codex']).exitCode, 0);
 
-  // A stub venv python makes the setup skip the pip install: this checks the
+  // A stub venv python makes the installer skip the pip install: this checks the
   // closing instruction, not PyPI.
   const venvPython = path.join(out, 'mcp', 'venv', 'bin', 'python3');
   fs.mkdirSync(path.dirname(venvPython), { recursive: true });
   fs.writeFileSync(venvPython, '#!/bin/sh\nexit 0\n');
   fs.chmodSync(venvPython, 0o755);
 
-  const result = spawnSync('sh', [path.join(out, CODEX_SETUP_PATH)], { encoding: 'utf8' });
+  const result = spawnSync('sh', [path.join(out, SETUP_SH_PATH)], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /hook trust pending/);
-  assert.match(result.stdout, /\/hooks in Codex/);
-  assert.match(result.stdout, /bound to the script hash/);
-  assert.match(result.stdout, /prose-only/);
+  // Progress and notes go to stderr: stdout carries only `--print` output.
+  assert.match(result.stderr, /hook trust pending/);
+  assert.match(result.stderr, /\/hooks in Codex/);
+  assert.match(result.stderr, /bound to the script hash/);
+  assert.match(result.stderr, /prose-only/);
 });
 
 test('codex/README.md states the setup → /hooks trust → use order and the pending binding', () => {
   const readme = artifact(CODEX_README_PATH);
-  assert.match(readme, /sh codex\/setup\.sh/);
+  assert.match(readme, /setup\.sh/);
+  assert.match(readme, /Node 20\+/);
   assert.match(readme, /\/hooks/);
   assert.match(readme, /script hash/);
   assert.match(readme, /does not run/);
@@ -379,10 +381,11 @@ test('codex/README.md states the setup → /hooks trust → use order and the pe
   assert.match(readme, /LACUNAS L2/);
   assert.match(readme, /Critério de aceitação/);
 
-  // No MCP servers means no setup.sh, so no install note either.
-  const edge = buildCodex(buildIr(edgeSourceDir), { guard: readCodexGuardAssets() });
-  assert.equal(edge.files.has(CODEX_SETUP_PATH), false);
-  assert.equal(edge.files.has(CODEX_README_PATH), false);
+  // Even without the Python servers the bundle ships the installer (it still
+  // resolves `.codex/hooks.json`) and the note that explains the wrappers.
+  const edge = buildCodex(buildIr(edgeSourceDir), { guard: readCodexGuardAssets(), installer: readInstallerAsset() });
+  assert.equal(edge.files.has(INSTALLER_PATH), true);
+  assert.equal(edge.files.has(CODEX_README_PATH), true);
 });
 
 test('--check accepts a resolved config/hooks pair and rejects the field that broke', () => {
@@ -525,10 +528,10 @@ test('the catalogue mirror keeps the YAML shape pantheon-resources parses', () =
   assert.notEqual(data.description, '');
 });
 
-test('a source without src/mcp/ emits no config, no setup and warns', () => {
-  const result = buildCodex(buildIr(edgeSourceDir), { guard: readCodexGuardAssets() });
+test('a source without src/mcp/ emits no config, still ships the installer and warns', () => {
+  const result = buildCodex(buildIr(edgeSourceDir), { guard: readCodexGuardAssets(), installer: readInstallerAsset() });
   assert.ok(!result.files.has('.codex/config.toml'));
-  assert.ok(!result.files.has(CODEX_SETUP_PATH));
+  assert.ok(result.files.has(INSTALLER_PATH), 'the installer is not part of the MCP half');
   assert.ok(result.files.has('.codex/agents/edge-a.toml'), 'agents are still emitted');
   assert.ok(
     result.warnings.some((warning) => warning.includes('no src/mcp/')),

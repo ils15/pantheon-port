@@ -1,5 +1,5 @@
 /**
- * Structural checks for `.zcode/config.json`, the file `zcode/setup.sh` rewrites.
+ * Structural checks for `.zcode/config.json`, the file `install/setup.mjs` rewrites.
  *
  * Byte comparison cannot apply here: setup writes the bundle root into every
  * entry point. The check accepts any absolute root, requires the sections this
@@ -9,7 +9,7 @@
  * @module emit/zcode-validate
  */
 
-import { MCP_BUNDLE_DIR, MCP_SERVERS, ZCODE_HOOK_MATCHER, ZCODE_HOOK_PATH } from '../vocab/tables.mjs';
+import { MCP_BUNDLE_DIR, MCP_SERVERS, MCP_VENV_PYTHON_SUFFIXES, ZCODE_HOOK_MATCHER, ZCODE_HOOK_PATH } from '../vocab/tables.mjs';
 import { HOOK_EXECUTABLE, HOOK_TYPE } from './zcode-config.mjs';
 
 /**
@@ -149,8 +149,8 @@ function checkMcp(value, problems) {
     const command = record.command;
     if (typeof command !== 'string' || command === '') {
       problems.push(`${field}.command must be a non-empty string`);
-    } else if (!suffix(command).endsWith(`${MCP_BUNDLE_DIR}/venv/bin/python3`)) {
-      problems.push(`${field}.command must end with ${MCP_BUNDLE_DIR}/venv/bin/python3`);
+    } else if (!MCP_VENV_PYTHON_SUFFIXES.some((suffixPath) => suffix(command).endsWith(suffixPath))) {
+      problems.push(`${field}.command must end with ${MCP_VENV_PYTHON_SUFFIXES.join(' or ')}`);
     }
 
     const args = record.args;

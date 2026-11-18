@@ -1,6 +1,6 @@
 /**
  * `.mcp.json` shape: the template the bundle ships and the structural check
- * `--check` runs against the file after `mcp/setup.sh` resolves it.
+ * `--check` runs against the file after `install/setup.mjs` resolves it.
  *
  * Byte comparison cannot apply here: setup writes the bundle root into every
  * entry point. The check accepts any root, and rejects everything else.
@@ -8,11 +8,11 @@
  * @module emit/mcp-json
  */
 
-import { MCP_BUNDLE_DIR, MCP_BUNDLE_PLACEHOLDER, MCP_HOME_DIR, MCP_SERVERS } from '../vocab/tables.mjs';
+import { MCP_BUNDLE_DIR, MCP_BUNDLE_PLACEHOLDER, MCP_HOME_DIR, MCP_SERVERS, MCP_VENV_PYTHON_SUFFIXES } from '../vocab/tables.mjs';
 
 /**
  * `mcpServers` template. Values keep `${PANTHEON_BUNDLE_ROOT}` unresolved until
- * `mcp/setup.sh` performs the single host-specific substitution.
+ * `install/setup.mjs` performs the single host-specific substitution.
  *
  * For stdio servers the target infers the transport, so no `type` key is
  * emitted, and no `cwd` either: both servers resolve every path from
@@ -40,7 +40,7 @@ export function renderMcpJson() {
 /**
  * Structural comparison used by `--check` for `.mcp.json`.
  *
- * `mcp/setup.sh` rewrites the file with this bundle's absolute path, so a byte
+ * `install/setup.mjs` rewrites the file with this bundle's absolute path, so a byte
  * comparison against the template would report drift forever after a single
  * setup run. The check therefore validates the shape instead: any absolute root
  * is accepted, the transport keys the target must not see are rejected, and each
@@ -112,8 +112,8 @@ export function validateMcpJson(text) {
     const command = entry.command;
     if (typeof command !== 'string' || command === '') {
       problems.push(`${field}.command must be a non-empty string`);
-    } else if (!suffix(command).endsWith(`${MCP_BUNDLE_DIR}/venv/bin/python3`)) {
-      problems.push(`${field}.command must end with ${MCP_BUNDLE_DIR}/venv/bin/python3`);
+    } else if (!MCP_VENV_PYTHON_SUFFIXES.some((suffixPath) => suffix(command).endsWith(suffixPath))) {
+      problems.push(`${field}.command must end with ${MCP_VENV_PYTHON_SUFFIXES.join(' or ')}`);
     }
 
     const args = entry.args;

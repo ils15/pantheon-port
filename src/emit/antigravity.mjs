@@ -1,7 +1,8 @@
 /**
  * Antigravity emitter: IR bundle → `AGENTS.md`, `.agents/rules/agent-*.md`,
  * `.agents/agents/<id>.md`, `.agents/skills/`, `.agents/mcp_config.json`,
- * `.agents/hooks.json` + hooks, `antigravity/setup.sh` and `PORTABILITY.md`.
+ * `.agents/hooks.json` + hooks, `install/setup.mjs` (+ its two wrappers),
+ * `antigravity/README.md` and `PORTABILITY.md`.
  *
  * Architectural rule of this module: it consumes **only** the IR bundle it is
  * handed plus the two guard assets the caller passes in. It must not import from
@@ -54,7 +55,6 @@ import {
   ANTIGRAVITY_RULE_MAX_BYTES,
   ANTIGRAVITY_RULE_PREFIX,
   ANTIGRAVITY_RULE_TRIGGERS,
-  ANTIGRAVITY_SETUP_PATH,
   ANTIGRAVITY_SKILL_DIR,
   MCP_BUNDLE_DIR,
   MCP_HOME_DIR,
@@ -64,8 +64,8 @@ import {
   renderAntigravityHooks,
   renderAntigravityMcpConfig,
   renderAntigravityReadme,
-  renderAntigravitySetup,
 } from './antigravity-config.mjs';
+import { installerFiles } from './installer-wrap.mjs';
 import { estimateTokens } from './context-cost.mjs';
 import { serializeFrontmatter } from './frontmatter-writer.mjs';
 import { instructionId } from './instruction-id.mjs';
@@ -385,7 +385,7 @@ export function buildAntigravity(bundle, options) {
     report.skills.push({ id: skill.id, references: skill.references });
   }
 
-  // 4. Hooks and MCP configuration, both rewritten by `antigravity/setup.sh`.
+  // 4. Hooks and MCP configuration, both rewritten by `install/setup.mjs`.
   files.set(ANTIGRAVITY_HOOKS_PATH, renderAntigravityHooks());
   files.set(ANTIGRAVITY_HOOK_PATH, guard.adapter.endsWith('\n') ? guard.adapter : `${guard.adapter}\n`);
   files.set(ANTIGRAVITY_CORE_PATH, guard.core.endsWith('\n') ? guard.core : `${guard.core}\n`);
@@ -401,8 +401,10 @@ export function buildAntigravity(bundle, options) {
     ANTIGRAVITY_MCP_CONFIG_PATH,
     renderAntigravityMcpConfig({ serverNames: [...declaredServers] }),
   );
-  files.set(ANTIGRAVITY_SETUP_PATH, renderAntigravitySetup({ includeMcp }));
   files.set(ANTIGRAVITY_README_PATH, renderAntigravityReadme());
+  for (const [relPath, content] of installerFiles(options.installer)) {
+    files.set(relPath, content);
+  }
 
   // 5. The Python servers the config points at, plus the resources mirror the
   //    `pantheon-resources` server reads (it lists agents and skills from YAML

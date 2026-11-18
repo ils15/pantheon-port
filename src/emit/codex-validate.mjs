@@ -1,5 +1,5 @@
 /**
- * Structural checks for the two Codex files `codex/setup.sh` rewrites.
+ * Structural checks for the two Codex files `install/setup.mjs` rewrites.
  *
  * Byte comparison cannot apply here: setup writes the bundle root into every
  * placeholder. The checks accept any absolute root, require the expected
@@ -9,7 +9,7 @@
  * @module emit/codex-validate
  */
 
-import { MCP_BUNDLE_DIR, MCP_SERVERS } from '../vocab/tables.mjs';
+import { MCP_BUNDLE_DIR, MCP_SERVERS, MCP_VENV_PYTHON_SUFFIXES } from '../vocab/tables.mjs';
 import { CODEX_HOOK_MATCHER, CODEX_HOOK_PATH } from './codex-config.mjs';
 import { readTomlSubset } from './toml-read.mjs';
 
@@ -91,8 +91,8 @@ export function validateCodexConfig(text) {
     const command = entry.command;
     if (typeof command !== 'string' || command === '') {
       problems.push(`${field}.command must be a non-empty string`);
-    } else if (!endsWith(command, `${MCP_BUNDLE_DIR}/venv/bin/python3`)) {
-      problems.push(`${field}.command must end with ${MCP_BUNDLE_DIR}/venv/bin/python3`);
+    } else if (!MCP_VENV_PYTHON_SUFFIXES.some((suffixPath) => endsWith(command, suffixPath))) {
+      problems.push(`${field}.command must end with ${MCP_VENV_PYTHON_SUFFIXES.join(' or ')}`);
     }
 
     const args = entry.args;

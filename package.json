@@ -25,7 +25,10 @@
     "guard:selftest:codex": "node dist/codex/.codex/hooks/guard-codex.mjs --self-test",
     "check:zcode": "node bin/port.mjs --source .sources/pantheon-opencode --out dist/zcode --target zcode --check",
     "port:zcode": "node bin/port.mjs --source .sources/pantheon-opencode --out dist/zcode --target zcode",
-    "guard:selftest:zcode": "node dist/zcode/.zcode/hooks/guard-zcode.mjs --self-test"
+    "guard:selftest:zcode": "node dist/zcode/.zcode/hooks/guard-zcode.mjs --self-test",
+    "guard:selftest:antigravity": "node dist/antigravity/.agents/hooks/guard-antigravity.mjs --self-test",
+    "check:antigravity": "node bin/port.mjs --source .sources/pantheon-opencode --out dist/antigravity --target antigravity --check",
+    "port:antigravity": "node bin/port.mjs --source .sources/pantheon-opencode --out dist/antigravity --target antigravity"
   },
   "dependencies": {
     "js-yaml": "^4.3.2"

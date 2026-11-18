@@ -1,9 +1,9 @@
 # pantheon-port
 
-Compiler that ports the **pantheon-opencode** agent pack to four target layouts:
-**Claude Code**, **Cline**, **Codex** and **zcode**. One source of truth (the
-OpenCode pack), one generated tree per target, and a report that names every
-feature the target cannot express.
+Compiler that ports the **pantheon-opencode** agent pack to five target layouts:
+**Claude Code**, **Cline**, **Codex**, **zcode** and **Antigravity** (rules layer
+only). One source of truth (the OpenCode pack), one generated tree per target, and
+a report that names every feature the target cannot express.
 
 ```
 pantheon-opencode (read-only)     dist/claude-code/         dist/cline/                 dist/codex/                 dist/zcode/
@@ -18,6 +18,14 @@ pantheon-opencode (read-only)     dist/claude-code/         dist/cline/         
                                     PORTABILITY.md            PORTABILITY.md             PORTABILITY.md              PORTABILITY.md
 ```
 
+The fifth target is **Antigravity**: `AGENTS.md`, `.agents/rules/agent-*.md`,
+14 custom agents under `.agents/agents/`, the 25 skills under `.agents/skills/`,
+`.agents/mcp_config.json`, `.agents/hooks.json` with a global guard, the
+bootstrap and the report. It is the only target where the per-specialist
+restriction is enforced by the host, through each agent's `tools[]`. Its layout,
+its host limits and the loading model are in
+[Antigravity target](#antigravity-target).
+
 ## O que este port garante
 
 1. A política global de tools e caminhos é aplicada pelo host quando o host a suporta.
@@ -26,14 +34,14 @@ pantheon-opencode (read-only)     dist/claude-code/         dist/cline/         
 4. Gates de aprovação humana são processo de trabalho, não permissão de ferramenta — o port não os impõe.
 
 A matriz de especialistas do Pantheon **não** é reproduzida como enforcement em
-nenhum dos quatro alvos. O hook por agente que o bundle emite é **instrumentação**:
+nenhum dos cinco alvos. O hook por agente que o bundle emite é **instrumentação**:
 sem binding explícito ele falha aberto, e a regra real volta a ser `prose-only`.
 
 ## Primeiro uso após clonar
 
 `dist/` é **gerado e não versionado**: um clone limpo não traz nenhuma árvore de
 saída, e isso é esperado. A consequência que confunde é que os self-tests de guard
-(`npm run guard:selftest*`) e os quatro `--check` **falham até o primeiro build** —
+(`npm run guard:selftest*`) e os cinco `--check` **falham até o primeiro build** —
 o `--check` responde `drift detected` com uma lista de `missing:` e os guards
 saem com `MODULE_NOT_FOUND` — porque apontam para arquivos que ainda não existem.
 Um clone que parece quebrado nesse ponto está apenas sem `dist/`.
@@ -43,7 +51,8 @@ A ordem correta é build antes de assert:
 ```sh
 npm ci                                             # pins do lockfile
 npm run port && npm run port:cline \
-  && npm run port:codex && npm run port:zcode        # gera os quatro alvos
+  && npm run port:codex && npm run port:zcode \
+  && npm run port:antigravity                        # gera os cinco alvos
 npm test                                           # suíte completa
 ```
 
@@ -68,13 +77,16 @@ node bin/port.mjs --source .sources/pantheon-opencode --out dist/codex --target 
 
 node bin/port.mjs --source .sources/pantheon-opencode --out dist/zcode --target zcode
 node bin/port.mjs --source .sources/pantheon-opencode --out dist/zcode --target zcode --check
+
+node bin/port.mjs --source .sources/pantheon-opencode --out dist/antigravity --target antigravity
+node bin/port.mjs --source .sources/pantheon-opencode --out dist/antigravity --target antigravity --check
 ```
 
 | Flag | Behaviour |
 |---|---|
 | `--source <path>` | pantheon-opencode checkout. Read only: the port never writes inside it. |
-| `--out <path>` | output root (default `dist/claude-code`, `dist/cline`, `dist/codex` or `dist/zcode` per target). |
-| `--target <name>` | `claude` (default), `cline`, `codex` or `zcode`. |
+| `--out <path>` | output root (default `dist/claude-code`, `dist/cline`, `dist/codex`, `dist/zcode` or `dist/antigravity` per target). |
+| `--target <name>` | `claude` (default), `cline`, `codex`, `zcode` or `antigravity`. |
 | `--agents <a,b,c>` | emit only these agent ids. Default: all. An unknown id fails the build. |
 | `--check` | regenerate in memory, compare with `--out`; exit `1` on drift (including stale/extra files). Writes nothing. Byte for byte, except the files `setup.sh` rewrites — see below. |
 | `--report` | print the target's `PORTABILITY.md` to stdout. |
@@ -140,17 +152,20 @@ Every other file stays byte-compared. `tests/cli.test.mjs`,
    into that bundle, including the Python server contents an MCP-capable bundle
    ships (`bundle.mcp`); it is the only bridge from the parser to an emitter.
 3. **Emitters** (`src/emit/`) — `claude-code.mjs` (Claude Code tree),
-   `cline.mjs` (Cline rules/workflows), `codex.mjs` (Codex TOML/`AGENTS.md`) and
-   `zcode.mjs` (zcode `agents/*.md`, `AGENTS.md` and the JSON config).
-   All four produce an in-memory file map, so `--check` and idempotency are exact.
+   `cline.mjs` (Cline rules/workflows), `codex.mjs` (Codex TOML/`AGENTS.md`),
+   `zcode.mjs` (zcode `agents/*.md`, `AGENTS.md` and the JSON config) and
+   `antigravity.mjs` (Antigravity `AGENTS.md`, `.agents/rules/`, `.agents/agents/`,
+   `.agents/skills/`, the MCP/hook config, the guard and the bootstrap).
+   All five produce an in-memory file map, so `--check` and idempotency are exact.
 4. **CLI** (`src/cli.mjs`, `bin/port.mjs`) — write, compare, report.
 
-`emit/cline.mjs`, `emit/codex.mjs` and `emit/zcode.mjs` consume **only** the IR
-bundle: they must not import from `src/parse/` and must not read `.sources/` —
-nor even `node:fs`. `tests/cline.test.mjs`, `tests/codex.test.mjs` and
-`tests/zcode.test.mjs` walk their import graphs and fail the build if any rule
-breaks. The Codex and zcode guard assets are read at the CLI boundary and passed
-in as strings for exactly that reason.
+`emit/cline.mjs`, `emit/codex.mjs`, `emit/zcode.mjs` and `emit/antigravity.mjs`
+consume **only** the IR bundle: they must not import from `src/parse/` and must
+not read `.sources/` — nor even `node:fs`. `tests/cline.test.mjs`,
+`tests/codex.test.mjs`, `tests/zcode.test.mjs` and `tests/antigravity.test.mjs`
+walk their import graphs and fail the build if any rule breaks. The Codex, zcode
+and Antigravity guard assets are read at the CLI boundary and passed in as
+strings for exactly that reason.
 
 No build step. Node ESM only. The single runtime dependency is `js-yaml`
 (frontmatter parsing); frontmatter is **written** by a hand-rolled serialiser
@@ -480,6 +495,77 @@ a per-block table; the persona bodies are `agents/*.md`, paid for only by the
 agent that runs. No size limit is documented for this target, so the number is
 reported rather than budgeted against a guessed ceiling.
 
+## Antigravity target
+
+`--target antigravity` ports the whole customization tree to Google Antigravity,
+verified against `antigravity.google/docs/rules`, `/docs/subagents`, `/docs/skills`,
+`/docs/hooks`, `/docs/mcp` and `/docs/customization-discovery`.
+
+| Artefact | Shape | Why |
+|---|---|---|
+| `AGENTS.md` | the 6 shared instruction blocks, nothing else, no frontmatter | the host reads the whole file as markdown and keeps it `always_on`; a persona here would be paid for by every task |
+| `.agents/agents/<id>.md` | 14 custom agents: `name`, `description`, `model: inherit`, `commandExecutionPolicy`, `tools[]`, `skills[]`, `mcpServers`, then the body | this is the only target where a per-specialist restriction is **enforced by the host**: `tools[]` is an allowlist applied before the model runs |
+| `.agents/rules/agent-<id>.md` | `trigger: model_decision` + `description` (the agent's source description verbatim), then the body after the rewrite table | progressive disclosure: the body is pulled in only when the description matches the task |
+| `.agents/rules/agent-zeus-<slug>.md` | one flat rule per `zeus-*` instruction, same frontmatter shape, description from the instruction's own frontmatter | Zeus's body (15,103 B) plus the five `zeus-*` bodies (24,162 B) is 39,265 B — past the 24,000-byte per-file limit. Separate rules keep them scoped without cutting a prompt |
+| `.agents/skills/<name>/SKILL.md` (+ `references/`) | the 25 skills byte for byte, one level deep | the documented workspace skill root; `SKILL.md` frontmatter stays `name` + `description` |
+| `.agents/mcp_config.json` | root `mcpServers`, two stdio servers, `${PANTHEON_BUNDLE_ROOT}` placeholder | one config source for the workflow; `antigravity/setup.sh` resolves it |
+| `.agents/hooks.json` + `.agents/hooks/*.mjs` | one `PreToolUse` hook, matcher covering `run_command` and the three write tools | global policy only — the payload carries no agent identity |
+| `antigravity/setup.sh` | resolves both JSON files, reuses `mcp/venv`, `--print` / `--dry-run`, re-parses the JSON after substitution | a broken rewrite must fail at setup, not at load time |
+| `PORTABILITY.md` | the capability matrix, the status vocabulary, per-file bytes and both limits | the sizes and the degradations are reported as a decision, not discovered later |
+
+**`tools[]` is a real restriction; everything else is reported.** Each agent's
+list is derived from its source `permission` map — `fsRead` → `view_file`,
+`list_dir`, `find_by_name`, `grep_search`; `fsWrite` → `write_to_file`,
+`replace_file_content`, `multi_replace_file_content`; `execShell` →
+`run_command`; `netFetch` → `read_url_content`, `search_web`; `delegate` →
+`invoke_subagent`; `question` → `ask_question` only where declared. Nothing
+outside the twenty documented tool names is ever written: the docs warn that an
+unknown name in `tools[]` may **hang** the subagent, so the emitter **fails the
+build** naming the token and the agent. `commandExecutionPolicy` is `off` without
+a shell grant and `sandbox` otherwise; the more permissive `auto`/`eager` values
+are never emitted. The pattern half of a grant (`iris`: `git *`; `mnemosyne`:
+`.pantheon/**`) is not expressible and stays reported, not invented.
+
+**The hook is global, because the host gives it no agent identity.** The
+`PreToolUse` payload is `toolCall{name,args}`, `workspacePaths`, `stepIdx` and
+session metadata — no agent field. `guard-antigravity.mjs` therefore applies one
+global policy and speaks one JSON document on **stdout**, with `decision` at the
+root (`allow` / `deny`) and a `reason`; the exit code is never the mechanism on
+this host. It denies `rm -rf` and equivalents, `sudo`/`doas`, `git push --force`,
+writes under `.git/` or `.ssh/`, dotenv files, and writes that resolve outside
+`workspacePaths`. The received command is segmented by the shared parser
+(`.agents/hooks/pantheon-guard.mjs`), so a destructive tail after `;`, `&&`, a
+pipe or `bash -c` is still judged.
+
+**The two rules-layer limits are enforced, not reported.** A rule file above
+**24,000 bytes** is truncated by the host after `@[label](path)` includes expand,
+and every `always_on` rule shares a **20,000-token** budget past which the
+largest files are demoted to `- <path>: <description>` pointers. The emitter
+therefore **fails the build** when a rule or `AGENTS.md` passes 24,000 bytes,
+naming the file and the size: a silently cut agent prompt is worse than a failed
+build. In this bundle the tightest file is `agent-zeus.md` at 15,244 B (8,756 B of
+headroom) and `AGENTS.md` is 8,994 B ≈ 2,240 estimated tokens of the aggregate
+budget.
+
+**Silent discards are turned into build failures.** A rule with missing
+frontmatter or a `trigger` outside `always_on | model_decision | glob | manual`
+(camelCase `alwaysOn` included) is dropped by the host without a message, so the
+emitter validates the trigger against the exact vocabulary and refuses an empty
+`description` under `model_decision`. The description is written through the
+shared frontmatter serialiser, so a line break is escaped rather than breaking
+the YAML block.
+
+**Flat, and no manifest.** Only immediate `.md` children of `.agents/rules/` are
+read; nothing is nested, and `.agents/rules.json` is **not** emitted — the
+manifest exists to register nested directories or external trees, and a second
+source of truth for a flat scan is how two lists drift.
+
+**Not emitted, deliberately.** `GEMINI.md` (duplicate always-on layer), `globs`
+(required only for `trigger: glob`), a plugin manifest, and the invented agent
+keys `mainAgent` / `subagent` / `inheritMcp` / `plugins` (the IR carries none, and
+the host defaults already match the source pack). `PORTABILITY.md` §g–h carries
+each reason.
+
 ## Tests
 
 ```sh
@@ -500,6 +586,7 @@ npm run test:quick    # node --test tests/*.test.mjs
 | `tests/cline.test.mjs` | rule per agent (markdown, no frontmatter, prepend line), body preservation, workflows, skills outside the rules tree, measured context table and 60k warning, `--agents`, the IR-only import guard (and a check that the guard is not vacuous), CLI write/idempotency/drift |
 | `tests/toml.test.mjs` | TOML writer: insertion order, nested tables, arrays of tables, literal/basic multi-line bodies (`'''` fallback, trailing quote), CRLF and control chars, idempotency, 15 KiB body, loud failure on unsupported values — every case parsed back with `smol-toml` |
 | `tests/codex.test.mjs` | one TOML per agent with three fields and no policy key, rewritten-body preservation, `zeus-*` only in `zeus.toml`, `AGENTS.md` contents and byte measurement, skills, `config.toml`/`hooks.json` shape, hook assets (core copied, no rule duplication), adapter self-test in the bundle, `setup.sh --print`, structural `--check` acceptance and each defect, `--agents`, edge source without `src/mcp/`, IR-only import guard |
+| `tests/antigravity.test.mjs` | `AGENTS.md` with no frontmatter and the six shared blocks only, one flat `model_decision` rule per agent with the IR description, `zeus-*` as their own rules and never inlined, no nested rule or `rules.json`, 14 agents with exactly the documented frontmatter keys, `tools[]` as the capability mapping and never permission vocabulary, an out-of-list tool failing the build, `commandExecutionPolicy` `off`/`sandbox`, per-agent `skills[]` filtered to shipped ids as documented paths, the 25-skill tree, `mcp_config.json` and `hooks.json` shape, the guard self-test in the bundle plus stdout-JSON/exit-0 contract, `setup.sh --print`/`--dry-run`, structural `--check` acceptance and each defect, invalid trigger / empty description / oversize rule / oversize `AGENTS.md` each failing the build, measured limits and the status vocabulary, `--agents`, edge source without `src/mcp/`, IR-only import guard (and a non-vacuous guard), CLI write/idempotency/drift |
 | `tests/zcode.test.mjs` | one `agents/<id>.md` per persona with camelCase `name`/`description`/`tools` and a closed tool-name allowlist, body preservation through the rewrite table, `AGENTS.md` holding the six shared blocks only and staying under 20 000 bytes, `zeus-*` inside `zeus.md` only, measured chars/tokens, skills under the compatibility root with no duplicate root, JSON config shape (MCP + one `PreToolUse` process hook, no comment marker), command frontmatter without `agent:` or an invented `argument-hint`, hook assets (core copied, no rule duplication), adapter self-test in the bundle, `setup.sh --print` / `--dry-run` / `--install-agents` (no home write without the flag, `.bak` on overwrite) and the JSON re-parse failure on a hostile path, structural `--check` acceptance and each defect plus agent-file drift, `--agents`, hook-only config for a source without `src/mcp/`, IR-only import guard |
 
 The real-pack tests read `.sources/pantheon-opencode` (gitignored, read-only

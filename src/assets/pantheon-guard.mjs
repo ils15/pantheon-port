@@ -545,6 +545,19 @@ function judgeShellCommand(command) {
 }
 
 /**
+ * Shared shell-string surface for the target adapters.
+ *
+ * A per-agent allowlist (the rules above) and a global deny policy (a target
+ * with no agent identity in its hook payload) both need the same parser: split a
+ * command into segments including substitutions and `bash -c` payloads, then read
+ * the program of a segment after assignments and trivial wrappers. Exporting it
+ * keeps one implementation of that parsing in the bundle instead of a divergent
+ * copy per adapter. All four functions are pure: they never execute, evaluate or
+ * resolve anything.
+ */
+export { programOf, segmentsOf, skipPreamble, tokenize };
+
+/**
  * Decide one tool call. Pure: no I/O, no environment, no filesystem.
  *
  * @param {unknown} payload parsed hook payload

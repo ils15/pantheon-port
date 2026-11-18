@@ -24,7 +24,7 @@ import { MCP_SERVERS, MCP_SUPPORT_FILES } from '../vocab/tables.mjs';
  * @property {{id: string, ir: import('./types.mjs').AgentIR, notes: string[], sourceMode: string}[]} agents
  * @property {{ir: import('./types.mjs').CommandIR, notes: string[]}[]} commands
  * @property {{ir: import('./types.mjs').SkillIR, raw: string, files: {relPath: string, content: string}[], notes: string[]}[]} skills
- * @property {{file: string, title: string, body: string}[]} instructions
+ * @property {{file: string, title: string, description: string, body: string}[]} instructions
  * @property {{servers: {name: string, file: string, content: string}[], support: {file: string, content: string}[], routing: string|null}} mcp
  */
 

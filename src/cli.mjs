@@ -12,6 +12,12 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { buildAntigravity } from './emit/antigravity.mjs';
+import { readAntigravityGuardAssets } from './emit/antigravity-assets.mjs';
+import {
+  validateAntigravityHooks,
+  validateAntigravityMcpConfig,
+} from './emit/antigravity-validate.mjs';
 import { buildClaudeCode } from './emit/claude-code.mjs';
 import { buildCline } from './emit/cline.mjs';
 import { buildCodex } from './emit/codex.mjs';
@@ -24,7 +30,7 @@ import { validateZcodeConfig } from './emit/zcode-validate.mjs';
 import { buildIr } from './ir/build.mjs';
 
 /** Targets the compiler can emit. */
-export const TARGETS = Object.freeze(['claude', 'cline', 'codex', 'zcode']);
+export const TARGETS = Object.freeze(['claude', 'cline', 'codex', 'zcode', 'antigravity']);
 
 /** Default output directory per target; `--out` always wins. */
 const DEFAULT_OUT = Object.freeze({
@@ -32,6 +38,7 @@ const DEFAULT_OUT = Object.freeze({
   cline: path.join('dist', 'cline'),
   codex: path.join('dist', 'codex'),
   zcode: path.join('dist', 'zcode'),
+  antigravity: path.join('dist', 'antigravity'),
 });
 
 /** Files compared structurally instead of byte for byte. */
@@ -40,13 +47,15 @@ const STRUCTURAL_VALIDATORS = new Map([
   ['.codex/config.toml', validateCodexConfig],
   ['.codex/hooks.json', validateCodexHooks],
   ['.zcode/config.json', validateZcodeConfig],
+  ['.agents/mcp_config.json', validateAntigravityMcpConfig],
+  ['.agents/hooks.json', validateAntigravityHooks],
 ]);
 
 /**
  * @typedef {Object} CliOptions
  * @property {string} source
  * @property {string} out
- * @property {'claude'|'cline'|'codex'|'zcode'} target
+ * @property {'claude'|'cline'|'codex'|'zcode'|'antigravity'} target
  * @property {string[]} agents
  * @property {boolean} check
  * @property {boolean} report
@@ -121,7 +130,7 @@ export function parseArgs(argv) {
     throw new Error(`unknown target ${JSON.stringify(options.target)} (expected ${TARGETS.join(' or ')})`);
   }
   if (!outGiven) {
-    options.out = DEFAULT_OUT[/** @type {'claude'|'cline'|'codex'|'zcode'} */ (options.target)];
+    options.out = DEFAULT_OUT[/** @type {'claude'|'cline'|'codex'|'zcode'|'antigravity'} */ (options.target)];
   }
   return options;
 }
@@ -219,19 +228,20 @@ export function compareTree(outDir, files) {
 }
 
 const USAGE = [
-  'Usage: node bin/port.mjs --source <path> [--out <path>] [--target claude|cline|codex|zcode] [--agents a,b] [--check] [--report]',
+  'Usage: node bin/port.mjs --source <path> [--out <path>] [--target claude|cline|codex|zcode|antigravity] [--agents a,b] [--check] [--report]',
   '',
   '  --source <path>    pantheon-opencode checkout to port (read-only)',
-  '  --out <path>       output directory (default: dist/claude-code, dist/cline, dist/codex or dist/zcode)',
-  '  --target <name>    claude (default), cline, codex or zcode',
+  '  --out <path>       output directory (default: dist/<target>, e.g. dist/codex)',
+  '  --target <name>    claude (default), cline, codex, zcode or antigravity',
   '  --agents <a,b,c>   emit only these agent ids (default: all)',
   '  --check            regenerate in memory and compare; exit 1 on drift',
   '  --report           print PORTABILITY.md to stdout',
   '',
   '`--check` compares byte for byte except the files an installed bundle rewrites:',
-  '`.mcp.json` (Claude Code), `.codex/config.toml` + `.codex/hooks.json` (Codex) and',
-  '`.zcode/config.json` (zcode). Those are validated structurally, because `setup.sh`',
-  'substitutes an absolute bundle path into them.',
+  '`.mcp.json` (Claude Code), `.codex/config.toml` + `.codex/hooks.json` (Codex),',
+  '`.zcode/config.json` (zcode) and `.agents/mcp_config.json` + `.agents/hooks.json`',
+  '(Antigravity). Those are validated structurally, because `setup.sh` substitutes an',
+  'absolute bundle path into them.',
 ].join('\n');
 
 /**
@@ -255,6 +265,9 @@ function buildTarget(target, source, agents) {
   if (target === 'zcode') {
     return buildZcode(buildIr(source, { agents }), { guard: readZcodeGuardAssets() });
   }
+  if (target === 'antigravity') {
+    return buildAntigravity(buildIr(source, { agents }), { guard: readAntigravityGuardAssets() });
+  }
   return buildClaudeCode(source, { agents });
 }
 
@@ -272,6 +285,10 @@ function summarise(target, report) {
   }
   if (target === 'zcode') {
     return `${report.agents.length} agent files, ${report.agentsMd.shared.length} shared instructions (AGENTS.md: ${report.agentsMd.chars} chars, ~${report.agentsMd.tokens} tokens), ${report.commands.length} commands, ${report.skills.length} skills, ${report.mcp.servers.length} MCP servers`;
+  }
+  if (target === 'antigravity') {
+    const zeus = report.rules.filter((rule) => rule.zeusScoped).length;
+    return `${report.agents.length} custom agents, ${report.rules.length - zeus} agent rules + ${zeus} zeus-scoped rules (model_decision), ${report.skills.length} skills, ${report.mcp.servers.length} MCP servers, ${report.agentsMd.shared.length} shared instructions (AGENTS.md: ${report.agentsMd.bytes} bytes, ~${report.agentsMd.tokens} tokens)`;
   }
   return `${report.agents.length} agents, ${report.commands.length} commands, ${report.skills.length} skills, ${report.instructions.length} instructions`;
 }

@@ -257,11 +257,17 @@ export const GUARD_SETTINGS_PATH = '.claude/settings.json';
  *   restriction, with no path or command scope.
  *
  * No target exposes the identity of the calling agent on a tool call, so a
- * per-specialist rule cannot be enforced anywhere: it is a prompt convention.
+ * per-specialist rule cannot be enforced anywhere — a prompt convention — with
+ * one exception: a target whose own artefact declares a capability restriction
+ * for a named specialist. That declaration is `declared-unverified`:
+ * the artefact declares the restriction and the host has the concept, but the
+ * frontmatter contract is not publicly documented, so application is not
+ * verified. It is never called enforced.
  *
  * @type {readonly string[]}
  */
 export const ENFORCEMENT_STATUSES = Object.freeze([
+  'declared-unverified',
   'enforced-global',
   'instrumented',
   'prose-only',
@@ -541,3 +547,165 @@ export const ZCODE_SETUP_PATH = 'zcode/setup.sh';
  */
 export const ZCODE_HOOK_MATCHER = 'Bash|Write|Edit';
 
+
+/**
+ * Antigravity (Google) rules layout, verified at `antigravity.google/docs/rules`.
+ *
+ * Two discovery layers matter here: `AGENTS.md` / `GEMINI.md` at the workspace
+ * root and in parents up to the repository root (plain markdown, **no**
+ * frontmatter, whole content `always_on`), and `.agents/rules/*.md` (YAML
+ * frontmatter with a valid `trigger` mandatory). The rule scan is flat: only
+ * immediate `.md` children are read, and a subdirectory is ignored unless
+ * registered in `.agents/rules.json`.
+ */
+export const ANTIGRAVITY_AGENTS_MD = 'AGENTS.md';
+
+/** Workspace rule directory. Rules are `agent-<id>.md`, never nested. */
+export const ANTIGRAVITY_RULE_DIR = '.agents/rules';
+
+/** Filename prefix every emitted rule carries. */
+export const ANTIGRAVITY_RULE_PREFIX = 'agent-';
+
+/**
+ * Documented per-file ceiling: a rule file above it is **truncated** by the
+ * host, so the emitter fails the build instead of letting a prompt be cut.
+ */
+export const ANTIGRAVITY_RULE_MAX_BYTES = 24000;
+
+/**
+ * Documented aggregate budget shared by every global and `always_on` rule. Past
+ * it the host demotes the largest files to `- <path>: <description>` pointers,
+ * and the full text stops being injected on every turn.
+ */
+export const ANTIGRAVITY_ALWAYS_ON_TOKEN_BUDGET = 20000;
+
+/** The only trigger this port emits: progressive disclosure, description-first. */
+export const ANTIGRAVITY_MODEL_DECISION = 'model_decision';
+
+/**
+ * The exact `trigger` vocabulary. Lowercase with underscores only — the host
+ * discards a rule whose value is anything else (camelCase `alwaysOn` included)
+ * and prints no error, which is why the emitter validates rather than trusts.
+ *
+ * @type {readonly string[]}
+ */
+export const ANTIGRAVITY_RULE_TRIGGERS = Object.freeze(['always_on', 'model_decision', 'glob', 'manual']);
+
+/**
+ * Antigravity custom agents, from `antigravity.google/docs/subagents`.
+ *
+ * A custom agent is `.agents/agents/<name>.md` (or `<name>/agent.md`) with YAML
+ * frontmatter and a body that is the system prompt. The frontmatter is the one
+ * place in this port that declares a per-specialist capability restriction:
+ * `tools` is written as an allowlist of built-in tool names. Whether the host
+ * applies that list is **unverified** — the frontmatter contract is not
+ * publicly documented, so the report calls it `declared-unverified`, not
+ * enforced.
+ */
+export const ANTIGRAVITY_AGENT_DIR = '.agents/agents';
+
+/** Skills root. Same `<name>/SKILL.md` layout the Codex bundle uses. */
+export const ANTIGRAVITY_SKILL_DIR = '.agents/skills';
+
+/** MCP configuration read from the workspace customization root. */
+export const ANTIGRAVITY_MCP_CONFIG_PATH = '.agents/mcp_config.json';
+
+/** Hook registration read from the workspace customization root. */
+export const ANTIGRAVITY_HOOKS_PATH = '.agents/hooks.json';
+
+/** Guard adapter registered as a `PreToolUse` hook. */
+export const ANTIGRAVITY_HOOK_PATH = '.agents/hooks/guard-antigravity.mjs';
+
+/** Shared rule matrix, copied byte for byte next to the adapter. */
+export const ANTIGRAVITY_CORE_PATH = '.agents/hooks/pantheon-guard.mjs';
+
+/** Bootstrap script: resolves the placeholder and creates the shared venv. */
+export const ANTIGRAVITY_SETUP_PATH = 'antigravity/setup.sh';
+
+/**
+ * Short install note shipped with the bundle. Not a host-read path: it documents
+ * the placeholder and the required generate → `setup.sh` → use order next to the
+ * script that resolves it.
+ */
+export const ANTIGRAVITY_README_PATH = 'antigravity/README.md';
+
+/**
+ * `PreToolUse` matcher: a regex over the documented tool names this guard
+ * decides about (`antigravity.google/docs/hooks`, "Matcher"). The write tools
+ * are one matcher group because they share one policy.
+ */
+export const ANTIGRAVITY_HOOK_MATCHER =
+  'run_command|write_to_file|replace_file_content|multi_replace_file_content';
+
+/**
+ * The complete documented tool vocabulary (`antigravity.google/docs/hooks`,
+ * "Supported tools"). This is not a preference list: an unrecognised name in an
+ * agent's `tools[]` can make the subagent **hang** (the docs call it a known
+ * issue), so nothing outside this array is ever emitted. The emitter fails the
+ * build instead.
+ *
+ * @type {readonly string[]}
+ */
+export const ANTIGRAVITY_TOOL_ALLOWLIST = Object.freeze([
+  'view_file',
+  'write_to_file',
+  'replace_file_content',
+  'multi_replace_file_content',
+  'list_dir',
+  'find_by_name',
+  'grep_search',
+  'search_web',
+  'read_url_content',
+  'run_command',
+  'manage_task',
+  'schedule',
+  'list_permissions',
+  'ask_permission',
+  'invoke_subagent',
+  'define_subagent',
+  'send_message',
+  'manage_subagents',
+  'ask_question',
+  'generate_image',
+]);
+
+/**
+ * Abstract capability → Antigravity tool names. The names are tools, never
+ * permission keys: `command`, `read_file`, `write_file` and `mcp` are
+ * vocabulary the host does not accept in `tools[]`.
+ *
+ * @type {Readonly<Record<string, readonly string[]>>}
+ */
+export const CAPABILITY_TO_ANTIGRAVITY_TOKENS = Object.freeze({
+  fsRead: Object.freeze(['view_file', 'list_dir', 'find_by_name', 'grep_search']),
+  fsWrite: Object.freeze(['write_to_file', 'replace_file_content', 'multi_replace_file_content']),
+  execShell: Object.freeze(['run_command']),
+  netFetch: Object.freeze(['read_url_content', 'search_web']),
+  delegate: Object.freeze(['invoke_subagent']),
+});
+
+/**
+ * Permission keys that have no capability of their own but do have a real tool
+ * here. Only `question` qualifies; every other plugin-only key is absent from
+ * the tool list rather than guessed at.
+ *
+ * @type {Readonly<Record<string, string>>}
+ */
+export const ANTIGRAVITY_PLUGIN_TOKENS = Object.freeze({
+  question: 'ask_question',
+});
+
+/** The only `model` value emitted: the agent inherits the session's tier. */
+export const ANTIGRAVITY_MODEL = 'inherit';
+
+/**
+ * Shell-command policies this port emits, narrowed from the four the host
+ * accepts (`off`, `auto`, `eager`, `sandbox`). `auto` and `eager` are more
+ * permissive than any source grant, so they are never written.
+ *
+ * @type {Readonly<{off: string, sandbox: string}>}
+ */
+export const ANTIGRAVITY_EXECUTION_POLICY = Object.freeze({
+  off: 'off',
+  sandbox: 'sandbox',
+});

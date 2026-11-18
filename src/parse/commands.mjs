@@ -84,6 +84,9 @@ export function readInstructions(dir) {
       const doc = parseDocument(fs.readFileSync(full, 'utf8'), full);
       const name = doc.data.name;
       const title = typeof name === 'string' && name.trim() !== '' ? name.trim() : file;
-      return { file, title, body: doc.body.replace(/^\n+/, '') };
+      // Targets that ship an instruction as a trigger-gated rule need a
+      // description; it is read here so an emitter never has to derive one.
+      const description = typeof doc.data.description === 'string' ? doc.data.description.trim() : '';
+      return { file, title, description, body: doc.body.replace(/^\n+/, '') };
     });
 }

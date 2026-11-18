@@ -267,7 +267,7 @@ test('--agents narrows the Claude Code bundle and its catalogue mirror', () => {
 test('--target and --agents reject bad input before touching the filesystem', () => {
   const badTarget = run(['--source', '.', '--target', 'nope']);
   assert.equal(badTarget.exitCode, 2);
-  assert.match(badTarget.stderr, /unknown target "nope" \(expected claude or cline or codex or zcode\)/);
+  assert.match(badTarget.stderr, /unknown target "nope" \(expected claude or cline or codex or zcode or antigravity\)/);
 
   const emptyAgents = run(['--source', '.', '--agents', ' , ']);
   assert.equal(emptyAgents.exitCode, 2);

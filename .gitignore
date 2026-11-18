@@ -2,4 +2,8 @@ node_modules/
 dist/
 .sources/
 *.log
+# Deepwork state is auditable: version plans/status and their evidence logs.
+# Directory-scoped exceptions only; the global *.log rule stays for everything else.
+!.pantheon/deepwork/**
+!.pantheon/deepwork/**/*.log
 .DS_Store

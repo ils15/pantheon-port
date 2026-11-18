@@ -1,0 +1,115 @@
+# Preflight raw output — antigravity-codex-hardening / F0
+# repo: /home/ils15/dev/pantheon-port   branch: feat/multi-target
+# data: 2026-11-18  (timestamps America/Sao_Paulo, -03:00)
+# sem segredos, sem tokens, sem conteudo de prompt
+
+## [1] git status --porcelain=v1  (ANTES de qualquer escrita)
+# comando: git status --porcelain=v1
+# ran_at: 2026-11-18T07:41:22-03:00
+ M README.md
+ M package.json
+ M src/assets/pantheon-guard.mjs
+ M src/cli.mjs
+ M src/ir/build.mjs
+ M src/parse/commands.mjs
+ M src/vocab/tables.mjs
+ M tests/cli.test.mjs
+?? src/assets/guard-antigravity.mjs
+?? src/emit/antigravity-agents.mjs
+?? src/emit/antigravity-assets.mjs
+?? src/emit/antigravity-config.mjs
+?? src/emit/antigravity-report.mjs
+?? src/emit/antigravity-validate.mjs
+?? src/emit/antigravity.mjs
+?? tests/antigravity.test.mjs
+
+# contexto:
+# branch: feat/multi-target
+# HEAD anterior: f5dba93 feat: multi-target compiler with per-agent guards and MCP bundle
+# .git/hooks: vazio (nenhum hook ativo, nenhum .sample)
+# tags preexistentes: nenhuma
+# .gitignore: node_modules/ dist/ .sources/ *.log .DS_Store
+
+## [2] commit de baseline
+# comando: git add -A && git commit -m "chore: antigravity bundle base before hardening"
+# exit: 0
+[feat/multi-target fd89e0d] chore: antigravity bundle base before hardening
+ 16 files changed, 3567 insertions(+), 32 deletions(-)
+ create mode 100644 src/assets/guard-antigravity.mjs
+ create mode 100644 src/emit/antigravity-agents.mjs
+ create mode 100644 src/emit/antigravity-assets.mjs
+ create mode 100644 src/emit/antigravity-config.mjs
+ create mode 100644 src/emit/antigravity-report.mjs
+ create mode 100644 src/emit/antigravity-validate.mjs
+ create mode 100644 src/emit/antigravity.mjs
+ create mode 100644 tests/antigravity.test.mjs
+
+# commit SHA: fd89e0d7e7a0092caf355adecc8c067477961ca6
+# commit date: 2026-11-18T07:41:24-03:00
+
+## [3] tag
+# comando: git tag -a pre-hardening -m "baseline before antigravity+codex hardening"
+# exit: 0
+# tag: pre-hardening
+# objecttype: tag (anotada)
+# objectname (SHA do objeto de tag): 13675488364d0bc3ac7801eca52b56998c504f56
+# commit apontado: fd89e0d7e7a0092caf355adecc8c067477961ca6
+# creatordate: 2026-11-18T07:41:28-03:00
+# nota: `git rev-parse pre-hardening` devolve o SHA do objeto de tag porque a tag e
+# anotada; `git rev-parse pre-hardening^{commit}` e `git reset --hard pre-hardening`
+# resolvem para fd89e0d.
+
+## [4] baseline de testes
+# comando: node --test tests/*.test.mjs
+# exit: 0   duration_ms (wall, medido com date +%s%3N): 1148
+# ran_at (conclusao): 2026-11-18T07:41:33-03:00
+ℹ tests 161
+ℹ suites 0
+ℹ pass 161
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1120.50893
+
+# baseline exigida: >= 161 → ATENDIDA
+
+## [5] os cinco --check (nenhum escreve)
+# rodados em sequencia imediatamente apos os testes; janela 2026-11-18T07:41:55-07:41:57-03:00
+=== npm run check             | exit=0 | duration_ms=146
+no drift: 118 files match /home/ils15/dev/pantheon-port/dist/claude-code
+=== npm run check:cline      | exit=0 | duration_ms=141
+warning: .clinerules/ is 97976 chars (~24494 tokens at 4 chars/token), over the 60000-char budget; Cline injects every rule into every request — use --agents a,b,c to emit a subset
+no drift: 64 files match /home/ils15/dev/pantheon-port/dist/cline
+=== npm run check:codex      | exit=0 | duration_ms=138
+no drift: 109 files match /home/ils15/dev/pantheon-port/dist/codex
+=== npm run check:zcode      | exit=0 | duration_ms=148
+no drift: 116 files match /home/ils15/dev/pantheon-port/dist/zcode
+=== npm run check:antigravity | exit=0 | duration_ms=149
+no drift: 129 files match /home/ils15/dev/pantheon-port/dist/antigravity
+
+# o aviso de budget em check:cline e nao-fatal (exit 0) e e pre-existente.
+
+## [6] git status --porcelain=v1 DEPOIS do preflight
+# comando: git status --porcelain=v1
+# saida: (vazia — working tree limpo; os checks nao escreveram nada)
+
+## [7] estado medido dos alvos das correcoes (leitura, sem escrita)
+# C-1 src/emit/codex-config.mjs:31
+#     export const CODEX_HOOK_MATCHER = 'Bash|apply_patch|Edit|Write';   ← sem ancoras
+#     src/emit/codex-validate.mjs:187 valida apenas "non-empty string" (sem ancoragem)
+# C-2 src/emit/codex-validate.mjs nao checa tamanho; 32768 aparece so em comentario
+#     de src/emit/codex.mjs:16-17. dist/codex/AGENTS.md hoje = 8994 B (sob o teto).
+# C-3 dist/codex/.codex/config.toml: tabela [features] ausente; shell_tool implicito.
+# C-4 dist/codex/.codex/hooks.json declara apenas PreToolUse (matcher unico);
+#     nenhum SubagentStart; src/assets/guard-codex.mjs:361 resolve o agente por
+#     --agent / PANTHEON_GUARD_AGENT (e agent_type do payload), sem estado por turn_id.
+# Antigravity:
+#     src/vocab/tables.mjs:637 ANTIGRAVITY_HOOK_MATCHER =
+#       'run_command|write_to_file|replace_file_content|multi_replace_file_content'  ← sem ancoras
+#     src/emit/antigravity-validate.mjs:25,232-236 exige includes(tool) e igualdade com a
+#       constante (nenhuma rejeicao de matcher nao ancorado hoje).
+#     src/emit/antigravity-agents.mjs:145-190 emite name, description, model,
+#       commandExecutionPolicy, tools[], skills[], mcpServers[] — sem mainAgent/subagent.
+#     src/emit/antigravity-report.mjs:71,100,146,295 afirma frontmatter "nao documentado
+#       publicamente" ← afirmacao a corrigir em F1 (documentado em antigravity.google/docs/subagents).

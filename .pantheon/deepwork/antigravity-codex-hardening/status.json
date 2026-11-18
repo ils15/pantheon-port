@@ -1,0 +1,94 @@
+{
+  "slug": "antigravity-codex-hardening",
+  "updated_at": "2026-11-18T07:42:30-03:00",
+  "writer": "hermes",
+  "heartbeat_at": "2026-11-18T07:42:30-03:00",
+  "phase": {
+    "id": "F0",
+    "title": "Preflight + pesquisa",
+    "status": "in_progress"
+  },
+  "task": {
+    "id": "F0-T1",
+    "title": "preflight",
+    "owner": "hermes",
+    "status": "done"
+  },
+  "acceptance": [
+    {
+      "id": "F0-A1",
+      "kind": "command",
+      "command": "git status --porcelain",
+      "status": "pass",
+      "ran_at": "2026-11-18T07:41:22-03:00",
+      "duration_ms": 8,
+      "output_digest": null,
+      "notes": "16 entradas: 8 modificadas (README.md, package.json, src/assets/pantheon-guard.mjs, src/cli.mjs, src/ir/build.mjs, src/parse/commands.mjs, src/vocab/tables.mjs, tests/cli.test.mjs) + 8 untracked (src/assets/guard-antigravity.mjs, 6 src/emit/antigravity-*.mjs, tests/antigravity.test.mjs). Capturado em evidence/run-2026-11-18.log antes de qualquer escrita."
+    },
+    {
+      "id": "F0-A2",
+      "kind": "test",
+      "command": "node --test tests/*.test.mjs",
+      "status": "pass",
+      "ran_at": "2026-11-18T07:41:33-03:00",
+      "duration_ms": 1148,
+      "output_digest": null,
+      "notes": "tests 161 / pass 161 / fail 0 / skipped 0 / todo 0; node reporta duration_ms 1120.5. Baseline >=161 atingida."
+    },
+    {
+      "id": "F0-A3",
+      "kind": "file",
+      "command": "test -s docs/research/2026-11-18-antigravity-codex.md",
+      "status": "pending",
+      "ran_at": null,
+      "duration_ms": null,
+      "output_digest": null,
+      "notes": "aguarda @apollo"
+    },
+    {
+      "id": "F0-A4",
+      "kind": "command",
+      "command": "npm run check && npm run check:cline && npm run check:codex && npm run check:zcode && npm run check:antigravity",
+      "status": "pass",
+      "ran_at": "2026-11-18T07:41:55-03:00",
+      "duration_ms": 146,
+      "output_digest": null,
+      "notes": "Cinco checks exit=0, sem drift: claude-code 118 arquivos, cline 64, codex 109, zcode 116, antigravity 129. duration_ms refere-se ao comando check; os outros: cline 141, codex 138, zcode 148, antigravity 149. check:cline emite aviso nao-fatal (.clinerules/ com 97976 chars, acima do budget de 60000)."
+    }
+  ],
+  "evidence": [
+    {
+      "id": "E-PREFLIGHT",
+      "kind": "file",
+      "path": "evidence/run-2026-11-18.log",
+      "source_urls": [],
+      "retrieved_at": "2026-11-18",
+      "authority": "empirical"
+    }
+  ],
+  "blockers": [],
+  "decisions": [
+    {
+      "id": "D1",
+      "decision": "gate 1 aprovado em --full-auto",
+      "rationale": "usuário aprovou execução sem parada entre fases; gate 1 e commit continuam exigindo humano",
+      "reversible": true
+    },
+    {
+      "id": "D2",
+      "decision": "commit único com git add -A antes de qualquer edição de código",
+      "rationale": "working tree tinha 16 alterações não commitadas do bundle Antigravity; sem baseline a tag não teria sentido",
+      "reversible": true
+    },
+    {
+      "id": "D3",
+      "decision": "tag pre-hardening anotada, não leve",
+      "rationale": "tag anotada carrega mensagem e data de criação; git reset --hard pre-hardening continua resolvendo para o commit fd89e0d",
+      "reversible": true
+    }
+  ],
+  "stop": {
+    "triggered": false,
+    "reason": null
+  }
+}

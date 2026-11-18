@@ -1,19 +1,52 @@
 {
   "slug": "antigravity-codex-hardening",
-  "updated_at": "2026-11-18T07:42:30-03:00",
+  "updated_at": "2026-11-18T08:01:30-03:00",
   "writer": "hermes",
-  "heartbeat_at": "2026-11-18T07:42:30-03:00",
+  "heartbeat_at": "2026-11-18T08:01:30-03:00",
   "phase": {
-    "id": "F0",
-    "title": "Preflight + pesquisa",
-    "status": "in_progress"
+    "id": "F3",
+    "title": "Hardening Codex",
+    "status": "done"
   },
   "task": {
-    "id": "F0-T1",
-    "title": "preflight",
+    "id": "F3-T1",
+    "title": "C-1..C-3 implementados; C-4 adiado por C5 não verificado",
     "owner": "hermes",
     "status": "done"
   },
+  "phases": [
+    {
+      "id": "F0",
+      "title": "Preflight + pesquisa",
+      "status": "done",
+      "owner": "hermes/apollo"
+    },
+    {
+      "id": "F1",
+      "title": "Contrato Antigravity",
+      "status": "done",
+      "owner": "hermes"
+    },
+    {
+      "id": "F2",
+      "title": "Prova no app 2.32.2",
+      "status": "pending",
+      "owner": "usuario + hermes"
+    },
+    {
+      "id": "F3",
+      "title": "Hardening Codex",
+      "status": "done",
+      "owner": "hermes",
+      "note": "C-4 adiado por decisão D5; F3-A4 fica deferred"
+    },
+    {
+      "id": "F4",
+      "title": "Gate",
+      "status": "pending",
+      "owner": "themis"
+    }
+  ],
   "acceptance": [
     {
       "id": "F0-A1",
@@ -39,11 +72,11 @@
       "id": "F0-A3",
       "kind": "file",
       "command": "test -s docs/research/2026-11-18-antigravity-codex.md",
-      "status": "pending",
-      "ran_at": null,
-      "duration_ms": null,
+      "status": "pass",
+      "ran_at": "2026-11-18T07:52:10-03:00",
+      "duration_ms": 2,
       "output_digest": null,
-      "notes": "aguarda @apollo"
+      "notes": "Nota criada com 10 achados (A2, A5, A5-b, A8, A6, C1, C2, C3, C5, C7, C7-extra), cada linha com URL + data + autoridade, e LACUNAS L1-L4 com o experimento e o critério de cada uma."
     },
     {
       "id": "F0-A4",
@@ -54,11 +87,144 @@
       "duration_ms": 146,
       "output_digest": null,
       "notes": "Cinco checks exit=0, sem drift: claude-code 118 arquivos, cline 64, codex 109, zcode 116, antigravity 129. duration_ms refere-se ao comando check; os outros: cline 141, codex 138, zcode 148, antigravity 149. check:cline emite aviso nao-fatal (.clinerules/ com 97976 chars, acima do budget de 60000)."
+    },
+    {
+      "id": "F1-A1",
+      "kind": "test",
+      "command": "node --test --test-name-pattern frontmatter tests/antigravity.test.mjs",
+      "status": "pass",
+      "ran_at": "2026-11-18T08:01:20-03:00",
+      "duration_ms": 76,
+      "output_digest": null,
+      "notes": "4 casos por valor de `mode` e mais o bundle real: `primary` -> true/false; `all` -> true/true (both roles); `subagent` -> false/true; `undefined` -> false/true. Bundle real: 12 agentes com `mainAgent: true` (zeus + os 11 `all`) e 13 com `subagent: true`; `apollo` e `gaia` são os únicos sem `mainAgent`. O teste fixa `hermes.sourceMode === 'all'` enquanto `hermes.ir.mode === 'subagent'`: os flags leem o valor cru da fonte, não a normalização da IR. Re-run após a reversão de D7 (2026-11-18)."
+    },
+    {
+      "id": "F1-A2",
+      "kind": "test",
+      "command": "node --test --test-name-pattern matcher tests/antigravity.test.mjs",
+      "status": "pass",
+      "ran_at": "2026-11-18T07:51:44-03:00",
+      "duration_ms": 114,
+      "output_digest": null,
+      "notes": "1 teste. Matcher emitido = ^(run_command|write_to_file|replace_file_content|multi_replace_file_content)$. O validador rejeita a forma sem âncoras com mensagem própria ('must be anchored') além da igualdade com a constante. Regex ancorada não casa run_command_extra, xwrite_to_file nem BashOutput."
+    },
+    {
+      "id": "F1-A3",
+      "kind": "test",
+      "command": "node --test --test-name-pattern frontmatter-keys tests/antigravity.test.mjs",
+      "status": "pass",
+      "ran_at": "2026-11-18T07:51:44-03:00",
+      "duration_ms": 110,
+      "output_digest": null,
+      "notes": "1 teste. Conjunto fechado ANTIGRAVITY_AGENT_FRONTMATTER_KEYS = name, description, model, commandExecutionPolicy, tools, skills, mainAgent, subagent. renderAntigravityAgent chama assertAgentFrontmatterKeys antes de fechar o fence; chave fora (mcpServers, inheritMcp, plugins, mode, permission, temperature) falha o build nomeando agente e chave."
+    },
+    {
+      "id": "F1-A4",
+      "kind": "command",
+      "command": "grep -rq \"mcpServers\" dist/antigravity/.agents/agents/ ; test $? -eq 1",
+      "status": "pass",
+      "ran_at": "2026-11-18T07:51:43-03:00",
+      "duration_ms": 2,
+      "output_digest": null,
+      "notes": "0 ocorrências em 14 arquivos. Motivo registrado (A5): o campo é tipado object[] com forma interna não publicada; bloco inválido pode invalidar o arquivo. O workspace .agents/mcp_config.json (A2, documentado) fornece os servidores. O teste frontmatter-keys também afirma a ausência."
+    },
+    {
+      "id": "F1-A5",
+      "kind": "command",
+      "command": "grep -rqE \"não documentado|undocumented\" src/emit/antigravity-*.mjs ; test $? -eq 1",
+      "status": "pass",
+      "ran_at": "2026-11-18T07:51:43-03:00",
+      "duration_ms": 2,
+      "output_digest": null,
+      "notes": "Texto trocado em src/vocab/tables.mjs e src/emit/antigravity-report.mjs: 'documentado em antigravity.google/docs/subagents; aplicação no app 2.32.2 não observada até F2'. Status permanece declared-unverified. As únicas menções restantes a 'not documented' referem-se à forma interna de mcpServers, que de fato não é publicada."
+    },
+    {
+      "id": "F1-A6",
+      "kind": "command",
+      "command": "node --test tests/antigravity.test.mjs && npm run --silent check:antigravity",
+      "status": "pass",
+      "ran_at": "2026-11-18T08:01:30-03:00",
+      "duration_ms": 1132,
+      "output_digest": null,
+      "notes": "tests 36 / pass 36 / fail 0; no drift: 129 files match dist/antigravity. Re-run após a reversão de D7 (mapeamento `all` -> mainAgent+subagent)."
+    },
+    {
+      "id": "F3-A1",
+      "kind": "test",
+      "command": "node --test --test-name-pattern matcher tests/codex.test.mjs",
+      "status": "pass",
+      "ran_at": "2026-11-18T07:51:44-03:00",
+      "duration_ms": 108,
+      "output_digest": null,
+      "notes": "1 teste. CODEX_HOOK_MATCHER = ^(Bash|apply_patch|Edit|Write)$; validador rejeita forma não ancorada e a que difere da constante. BashOutput não é citado em emissor, validador ou relatório."
+    },
+    {
+      "id": "F3-A2",
+      "kind": "test",
+      "command": "node --test --test-name-pattern 32768 tests/codex.test.mjs",
+      "status": "pass",
+      "ran_at": "2026-11-18T07:51:44-03:00",
+      "duration_ms": 92,
+      "output_digest": null,
+      "notes": "1 teste. Bundle sintético de 40000 B falha com 'AGENTS.md is 40012 bytes, over the 32768-byte project_doc_max_bytes ceiling'; bundle de 30000 B emite o arquivo. O aviso antigo foi removido: acima do teto é falha de build, não warning."
+    },
+    {
+      "id": "F3-A3",
+      "kind": "test",
+      "command": "node --test --test-name-pattern shell_tool tests/codex.test.mjs",
+      "status": "pass",
+      "ran_at": "2026-11-18T07:51:45-03:00",
+      "duration_ms": 114,
+      "output_digest": null,
+      "notes": "1 teste. [features] shell_tool = false exatamente nos 5 agentes sem execShell: apollo, athena, gaia, mnemosyne, zeus. Nenhum apps/plugins/memories/request_permissions_tool. Status do controle: allowlist-only (restrição de capacidade), nunca enforcement de matriz."
+    },
+    {
+      "id": "F3-A4",
+      "kind": "manual",
+      "command": null,
+      "status": "deferred",
+      "ran_at": null,
+      "duration_ms": null,
+      "output_digest": null,
+      "notes": "C-4 NÃO implementado. C5 (learn.chatgpt.com/docs/hooks.md) documenta turn_id em PreToolUse e SubagentStart com session_id compartilhado, mas não afirma igualdade de turn_id. Hipótese, experimento (LACUNAS L2) e critério de aceitação registrados em src/emit/codex-report.mjs (CODEX_PENDING_BINDING) e codex/README.md; binding manual PANTHEON_GUARD_AGENT/--agent segue ativo."
+    },
+    {
+      "id": "F3-A5",
+      "kind": "command",
+      "command": "node --test tests/codex.test.mjs && npm run --silent check:codex && node dist/codex/.codex/hooks/guard-codex.mjs --self-test",
+      "status": "pass",
+      "ran_at": "2026-11-18T07:51:40-03:00",
+      "duration_ms": 787,
+      "output_digest": null,
+      "notes": "tests 23 / pass 23 / fail 0 (eram 20 antes de F3); no drift: 110 files match dist/codex (109 + codex/README.md); guard self-test 21 passed, 0 failed."
     }
   ],
   "evidence": [
     {
       "id": "E-PREFLIGHT",
+      "kind": "file",
+      "path": "evidence/run-2026-11-18.log",
+      "source_urls": [],
+      "retrieved_at": "2026-11-18",
+      "authority": "empirical"
+    },
+    {
+      "id": "E-RESEARCH",
+      "kind": "file",
+      "path": "docs/research/2026-11-18-antigravity-codex.md",
+      "source_urls": [
+        "https://antigravity.google/docs/customization-discovery",
+        "https://antigravity.google/docs/subagents",
+        "https://antigravity.google/docs/changelog/",
+        "https://learn.chatgpt.com/docs/agent-configuration/agents-md.md",
+        "https://learn.chatgpt.com/docs/config-reference.md",
+        "https://learn.chatgpt.com/docs/hooks.md"
+      ],
+      "retrieved_at": "2026-11-18",
+      "authority": "official-primary (C5 equality: not verified)"
+    },
+    {
+      "id": "E-F1F3",
       "kind": "file",
       "path": "evidence/run-2026-11-18.log",
       "source_urls": [],
@@ -84,6 +250,36 @@
       "id": "D3",
       "decision": "tag pre-hardening anotada, não leve",
       "rationale": "tag anotada carrega mensagem e data de criação; git reset --hard pre-hardening continua resolvendo para o commit fd89e0d",
+      "reversible": true
+    },
+    {
+      "id": "D4",
+      "decision": "mcpServers removido do frontmatter de agente",
+      "rationale": "A5 só confirma object[] e default [], sem chaves internas publicadas; um bloco inválido pode invalidar o arquivo, e o workspace .agents/mcp_config.json (A2, documentado, Available on: Antigravity App, Antigravity CLI) já provê os servidores. Teste F1-A3 afirma a ausência.",
+      "reversible": true
+    },
+    {
+      "id": "D5",
+      "decision": "C-4 (binding automático por turn_id) adiado, não implementado",
+      "rationale": "C5 documenta turn_id em PreToolUse e SubagentStart com session_id compartilhado, mas não prova igualdade de turn_id; binding automático sobre suposição falharia aberto em silêncio ou culparia o agente errado. Hipótese e critério registrados no codex-report.mjs e codex/README.md; experimento em LACUNAS L2.",
+      "reversible": true
+    },
+    {
+      "id": "D6",
+      "decision": "--install-mcp rebaixado a fallback de escopo global",
+      "rationale": "A2 confirmou que .agents/mcp_config.json de workspace é fonte documentada; o merge em ~/.gemini/config/mcp_config.json continua existindo para instalação global. README, setup.sh e PORTABILITY.md passam a dizer 'load from the workspace ... --install-mcp is the fallback'.",
+      "reversible": true
+    },
+    {
+      "id": "D7'",
+      "decision": "mode: all preservado como mainAgent+subagent, fidelidade à fonte; revertido por decisão do usuário em 2026-11-18",
+      "rationale": "D7 estreitava os 11 agentes `all` a subagente, mas `mode: all` no OpenCode significa primário E subagente: o mapeamento linha a linha preserva a capacidade da fonte (`primary` -> true/false, `all` -> true/true, `subagent` -> false/true). O seletor de agente primário lista 12 nomes (zeus + 11 `all`) por semântica de `all`; isso é fidelidade à fonte, não ruído. A IR normaliza `all` para `subagent` para os alvos baseados em delegação, então os flags leem `sourceMode` (valor cru da fonte). O default do host (true/true) nunca é herdado: todo flag é escrito explicitamente.",
+      "reversible": true
+    },
+    {
+      "id": "D8",
+      "decision": "matchers ancorados nos dois alvos (F1-A2 e F3-A1)",
+      "rationale": "matcher é regex nos dois hosts; sem âncoras uma tool futura que apenas contenha o nome entra no hook sem revisão. Os validadores rejeitam a forma não ancorada e a que difere da constante.",
       "reversible": true
     }
   ],

@@ -10,7 +10,7 @@
  */
 
 import { MCP_BUNDLE_DIR, MCP_SERVERS } from '../vocab/tables.mjs';
-import { CODEX_HOOK_PATH } from './codex-config.mjs';
+import { CODEX_HOOK_MATCHER, CODEX_HOOK_PATH } from './codex-config.mjs';
 import { readTomlSubset } from './toml-read.mjs';
 
 /**
@@ -188,6 +188,17 @@ export function validateCodexHooks(text) {
     } else {
       for (const token of ['Bash', 'apply_patch']) {
         if (!matcher.includes(token)) problems.push(`${field}.matcher must cover ${token}`);
+      }
+      // The matcher is a regex. Unanchored, it matches any tool name that merely
+      // contains an alternative; the official examples use the anchored form, so
+      // anything else is drift this check refuses.
+      if (!(matcher.startsWith('^') && matcher.endsWith('$'))) {
+        problems.push(
+          `${field}.matcher must be anchored (^…$); an unanchored alternative matches any tool name that contains it`,
+        );
+      }
+      if (matcher !== CODEX_HOOK_MATCHER) {
+        problems.push(`${field}.matcher must be exactly ${JSON.stringify(CODEX_HOOK_MATCHER)}`);
       }
     }
 

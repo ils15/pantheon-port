@@ -2,15 +2,23 @@
  * `PORTABILITY.md` renderer for the Codex target.
  *
  * Deterministic by construction: no timestamps, no host paths, tables in bundle
- * order. Three facts drive every line: policy is not per agent (a custom agent
- * cannot set `sandbox_mode`, `approval_policy`, `model_provider` or
- * `mcp_servers`), the `AGENTS.md` chain is truncated at 32768 bytes, and the
- * `PreToolUse` payload carries no agent identity.
+ * order. Facts that drive every line:
+ *
+ * 1. Policy is not per agent: a custom agent cannot set `sandbox_mode`,
+ *    `approval_policy`, `model_provider` or `mcp_servers`. What it *can* declare
+ *    is the closed capability `[features] shell_tool = false`, which is
+ *    `allowlist-only` — never a rule matrix.
+ * 2. The `AGENTS.md` chain is truncated by the host past 32768 bytes and no
+ *    warning is documented, so the build fails above that size.
+ * 3. The `PreToolUse` payload carries no agent identity, and the `turn_id`
+ *    equality with `SubagentStart` is not proven — binding is manual.
+ * 4. Baseline: Codex 0.170.0 (2026-11-18).
  *
  * @module emit/codex-report
  */
 
-import { MCP_EXCLUDED_SERVERS } from '../vocab/tables.mjs';
+import { CODEX_AGENTS_MD_MAX_BYTES, MCP_EXCLUDED_SERVERS } from '../vocab/tables.mjs';
+import { CODEX_HOOK_MATCHER, CODEX_PENDING_BINDING } from './codex-config.mjs';
 
 /**
  * @param {string} token
@@ -69,10 +77,16 @@ export function renderCodexReport(report) {
   push('| Source feature | In this target | Consequence |');
   push('|---|---|---|');
   push(
-    '| per-agent `permission` map | nothing per agent | a custom agent TOML accepts `name`, `description` and `developer_instructions`; `sandbox_mode`, `approval_policy`, `model_provider` and `mcp_servers` are refused in that file, so policy is **global** for the session |',
+    '| per-agent `permission` map | `[features] shell_tool = false` when the source grants no shell; nothing else per agent | a custom agent TOML declares `name`, `description`, `developer_instructions` and the closed capability `shell_tool`; `sandbox_mode`, `approval_policy`, `model_provider` and `mcp_servers` are refused in that file, so command policy is otherwise **global** for the session |',
   );
   push(
     '| per-agent `tools` allowlist | nothing | Codex has no per-agent tool allowlist; what an agent may do is the session sandbox plus the hook below |',
+  );
+  push(
+    '| `execShell: true` grant | no `[features]` table | the capability is the session default; nothing is written, so no agent is granted a shell it did not have |',
+  );
+  push(
+    '| `execShell: false` (no shell grant) | `[features] shell_tool = false` in the agent TOML | **capacity restriction only** — status `allowlist-only`. It is not a rule matrix, it needs no agent identity, and its per-agent application in 0.170.0 is not observed. Nothing else is emitted (`apps`, `plugins`, `memories`, `request_permissions_tool` are all left out) |',
   );
   push(
     '| delegation (`task.<agent>: allow`) | prose | agents are invoked by name from the prompt; the target does not restrict which agent the model may spawn |',
@@ -95,8 +109,10 @@ export function renderCodexReport(report) {
   push('## b) `AGENTS.md` against the 32 KiB ceiling');
   push();
   push('Codex concatenates the `AGENTS.md` chain and truncates the excess at');
-  push('`project_doc_max_bytes` = **32768 bytes**, silently. The measurement below is');
-  push('the emitted file, byte for byte (`Buffer.byteLength(utf8)`), not a character');
+  push(`\`project_doc_max_bytes\` = **${CODEX_AGENTS_MD_MAX_BYTES} bytes**. No warning is documented`);
+  push('for that truncation, so the build **fails** above the ceiling with the real size');
+  push('instead of emitting a file whose tail the host would cut. The measurement below');
+  push('is the emitted file, byte for byte (`Buffer.byteLength(utf8)`), not a character');
   push('estimate. Each block heading is the file name with its extension removed');
   push('entirely — `.instructions.md`, never only `.md`: `## agent-return-format`.');
   push();
@@ -110,10 +126,10 @@ export function renderCodexReport(report) {
   push(`| Headroom | ${remaining} |`);
   push();
   if (report.agentsMd.overLimit) {
-    push('**Over the ceiling.** The host would truncate the tail of the file without');
-    push('saying so. Emit a subset or trim the instruction set before shipping.');
+    push('**Over the ceiling.** The build fails instead of writing this file; nothing');
+    push('here should have reached a bundle.');
   } else {
-    push(`The file is under the ceiling by ${remaining} bytes, so nothing is truncated.`);
+    push(`The file is under the ceiling by ${remaining} bytes, so the host has nothing to truncate.`);
   }
   push();
   push('The `zeus-*` files are **not** in this file. They are appended to');
@@ -130,16 +146,19 @@ export function renderCodexReport(report) {
 
   push('## c) Agent definitions');
   push();
-  push('One TOML per agent. `name`, `description` and `developer_instructions` only:');
-  push('the three fields a custom agent accepts, in the fixed order this emitter');
-  push('writes. The body is the source body after the shared rewrite table; the');
-  push('literal multi-line string form (`\'\'\'`) keeps markdown, backticks and');
-  push('backslashes byte-stable.');
+  push('One TOML per agent. `name`, `description` and `developer_instructions` are the');
+  push('three fields every agent carries; an agent whose source grants no shell also');
+  push('declares the closed capability `[features] shell_tool = false`. The body is the');
+  push('source body after the shared rewrite table; the literal multi-line string form');
+  push("(`'''`) keeps markdown, backticks and backslashes byte-stable. Nothing else is");
+  push('written: no `apps`, no `plugins`, no `memories`, no `request_permissions_tool`.');
   push();
-  push('| Agent | `.codex/agents/<id>.toml` bytes | Zeus instructions appended |');
-  push('|---|---|---|');
+  push('| Agent | `.codex/agents/<id>.toml` bytes | Zeus instructions appended | `shell_tool` |');
+  push('|---|---|---|---|');
   for (const agent of report.agents) {
-    push(`| \`${agent.id}\` | ${agent.bytes} | ${agent.zeusInstructions > 0 ? agent.zeusInstructions : '—'} |`);
+    push(
+      `| \`${agent.id}\` | ${agent.bytes} | ${agent.zeusInstructions > 0 ? agent.zeusInstructions : '—'} | ${agent.shellToolDisabled ? '`false`' : '— (session default)'} |`,
+    );
   }
   push();
   if (!report.agents.some((agent) => agent.zeusInstructions > 0)) {
@@ -149,6 +168,9 @@ export function renderCodexReport(report) {
   }
 
   push('## d) Guard hook: payload verified, agent identity not');
+  push();
+  push('Baseline measured: Codex **0.170.0** (2026-11-18). The delta per version since');
+  push('0.134 is not verified here, so no claim is made about older hosts.');
   push();
   push('The `PreToolUse` payload is **verified** against the official documentation');
   push('(`learn.chatgpt.com/docs/hooks.md`, sections "Common input fields",');
@@ -163,8 +185,9 @@ export function renderCodexReport(report) {
   push();
   push('A block is exit code `2` with the reason on stderr (a JSON');
   push('`hookSpecificOutput.permissionDecision: "deny"` is the alternative). The');
-  push('registered matcher is a regex over the tool name, with `Edit`/`Write` as');
-  push('`apply_patch` aliases.');
+  push(`registered matcher is the anchored regex \`${CODEX_HOOK_MATCHER}\` over the tool`);
+  push('name; `Edit`/`Write` are `apply_patch` aliases, and the payload still reports');
+  push('`tool_name: "apply_patch"`.');
   push();
   push('What the payload does **not** carry is any agent identity: there is no');
   push('`agent_type`, no agent id and no subagent name. One hook serves the whole');
@@ -200,6 +223,15 @@ export function renderCodexReport(report) {
   push('Codex reports that hook run as failed for every matching tool call instead of');
   push('enforcing anything.');
   push();
+  push('**A hook without trust does not run.** The `/hooks` approval is bound to the');
+  push('script hash: regenerating the bundle or editing the hook asks for approval');
+  push('again. While trust is missing, no rule fires and every per-specialist');
+  push('restriction is `prose-only`, not `instrumented`. `sh codex/setup.sh` prints this');
+  push('reminder at the end, and `codex/README.md` states it before anything else.');
+  push('`--dangerously-bypass-hook-trust` exists but is **not recommended**: it removes');
+  push('the review step that makes the hook trustworthy.');
+  push();
+  for (const line of CODEX_PENDING_BINDING) push(line);
 
   push('## e) Not emitted, and why');
   push();
@@ -267,8 +299,11 @@ export function renderCodexReport(report) {
   push('## Quality gate');
   push();
   push('`tests/codex.test.mjs` fails when an agent TOML carries a policy key, when');
-  push('`AGENTS.md` contains a `zeus-*` heading, when a generated TOML does not parse,');
-  push('or when `src/emit/codex.mjs` starts importing `src/parse/` or `node:fs`.');
+  push('`AGENTS.md` contains a `zeus-*` heading or passes the 32768-byte ceiling instead');
+  push('of failing the build, when the hook matcher is not the anchored constant, when');
+  push('`[features] shell_tool` appears for an agent that keeps a shell grant, when a');
+  push('generated TOML does not parse, or when `src/emit/codex.mjs` starts importing');
+  push('`src/parse/` or `node:fs`.');
   push();
 
   return `${lines.join('\n')}\n`;

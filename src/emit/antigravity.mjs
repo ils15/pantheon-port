@@ -19,17 +19,18 @@
  *     trigger (camelCase `alwaysOn` included) is **silently discarded** — which
  *     is why the rule layer validates instead of trusting.
  *   - a custom agent is `.agents/agents/<name>.md` with YAML frontmatter and the
- *     body as system prompt (`antigravity.google/docs/subagents`). Its `tools[]`
- *     is the only per-specialist capability restriction this port declares; the
- *     frontmatter contract is not publicly documented, so application is
+ *     body as system prompt (`antigravity.google/docs/subagents`). Its `tools[]`,
+ *     `commandExecutionPolicy`, `mainAgent` and `subagent` are the per-specialist
+ *     declaration this port emits. The contract is documented; its application in
+ *     the app 2.32.2 is not observed until F2, so the layer is
  *     `declared-unverified`, never claimed as enforced.
  *   - skills are `.agents/skills/<name>/SKILL.md`; skills, rules and agents are
  *     scanned one level deep (`antigravity.google/docs/customization-discovery`).
- *   - MCP servers are documented at `~/.gemini/config/mcp_config.json` (global)
- *     and `plugins/<name>/mcp_config.json`; `.agents/mcp_config.json` is emitted
- *     because the customization root accepts it, but the host does not document
- *     that path. Hooks live in `.agents/hooks.json`. The hook contract is real:
- *     the docs define `decision: deny` on stdout.
+ *   - MCP servers come from the workspace `.agents/mcp_config.json` — a documented
+ *     source, “Available on: Antigravity App, Antigravity CLI”. The global file
+ *     (`~/.gemini/config/mcp_config.json`) is the fallback scope that
+ *     `--install-mcp` merges into. Hooks live in `.agents/hooks.json`; the hook
+ *     contract is real: the docs define `decision: deny` on stdout.
  *   - two independent ceilings exist for the rules layer: 24,000 bytes per file
  *     (truncated by the host) and a 20,000-token aggregate for `always_on`
  *     content (largest files demoted to pointers).
@@ -58,7 +59,7 @@ import {
   MCP_BUNDLE_DIR,
   MCP_HOME_DIR,
 } from '../vocab/tables.mjs';
-import { buildToolList, declaredMcpServers, executionPolicyFor, renderAntigravityAgent, skillPathsFor } from './antigravity-agents.mjs';
+import { agentRolesFor, buildToolList, declaredMcpServers, executionPolicyFor, renderAntigravityAgent, skillPathsFor } from './antigravity-agents.mjs';
 import {
   renderAntigravityHooks,
   renderAntigravityMcpConfig,
@@ -91,7 +92,8 @@ import { renderAntigravityReport } from './antigravity-report.mjs';
  * @property {string[]} tools
  * @property {string[]} skills
  * @property {string[]} droppedSkills
- * @property {string[]} mcpServers
+ * @property {boolean} mainAgent
+ * @property {boolean} subagent
  */
 
 /**
@@ -347,13 +349,16 @@ export function buildAntigravity(bundle, options) {
 
   // 2. Custom agents: the declared per-specialist layer. Whether the host
   //    applies `tools[]` is unverified — see `declared-unverified` in the report.
-  for (const { id, ir } of bundle.agents) {
+  for (const { id, ir, sourceMode } of bundle.agents) {
     const relPath = `${ANTIGRAVITY_AGENT_DIR}/${id}.md`;
     const { text, rewrites, mentions } = rewriteBody(ir.body, ir.bodyStartLine, relPath);
     const tools = buildToolList(ir.capabilities, id, toolTokens);
     const { paths: skills, dropped } = skillPathsFor(ir.skills, availableSkills);
-    const grant = { tools, skills, mcpServers: declaredMcpServers(ir.mcp) };
-    const content = renderAntigravityAgent(ir, text, grant);
+    // The role flags read the raw source `mode`, not the IR's normalised one:
+    // `all` survives here (see `agentRolesFor`), while the IR folds it to
+    // `subagent` for the delegation-based targets.
+    const roles = agentRolesFor(sourceMode);
+    const content = renderAntigravityAgent(ir, text, { tools, skills, roles });
 
     files.set(relPath, content);
     report.agents.push({
@@ -364,7 +369,8 @@ export function buildAntigravity(bundle, options) {
       tools,
       skills,
       droppedSkills: dropped,
-      mcpServers: grant.mcpServers,
+      mainAgent: roles.mainAgent,
+      subagent: roles.subagent,
     });
     report.rewrites.push(...rewrites);
     report.mentions.push(...mentions);

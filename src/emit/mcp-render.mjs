@@ -217,6 +217,11 @@ export function renderCodexSetup() {
     venvPath: '$bundle_root/mcp/venv',
     targets: ['.codex/config.toml', '.codex/hooks.json'],
     stateFile: '.codex/config.toml',
+    epilogue: [
+      "printf 'setup.sh: hook trust pending — open /hooks in Codex and approve the pantheon-guard hook.\\n'",
+      "printf 'setup.sh: approval is bound to the script hash; regenerating the bundle asks again.\\n'",
+      "printf 'setup.sh: without trust the hook does not run and per-specialist rules fall back to prose-only.\\n'",
+    ],
   });
 }
 

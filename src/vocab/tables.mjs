@@ -260,9 +260,10 @@ export const GUARD_SETTINGS_PATH = '.claude/settings.json';
  * per-specialist rule cannot be enforced anywhere — a prompt convention — with
  * one exception: a target whose own artefact declares a capability restriction
  * for a named specialist. That declaration is `declared-unverified`:
- * the artefact declares the restriction and the host has the concept, but the
- * frontmatter contract is not publicly documented, so application is not
- * verified. It is never called enforced.
+ * the artefact declares the restriction and the contract is documented
+ * (`antigravity.google/docs/subagents`), but the app applying it in 2.32.2 is
+ * **not observed** until F2, so application is not verified. It is never called
+ * enforced.
  *
  * @type {readonly string[]}
  */
@@ -445,13 +446,21 @@ export const CODEX_AGENTS_MD = 'AGENTS.md';
 
 /**
  * Documented concatenation ceiling for the hierarchical `AGENTS.md` chain
- * (`project_doc_max_bytes`). Anything beyond it is truncated silently by the
- * host, so the emitter measures against it rather than hoping.
+ * (`project_doc_max_bytes`, default 32768). The host truncates past it; whether
+ * it announces the truncation is not published, so the emitter measures and
+ * **fails the build** instead of relying on a warning nobody may see.
  */
 export const CODEX_AGENTS_MD_MAX_BYTES = 32768;
 
 /** Bootstrap script that resolves the placeholder paths and creates the venv. */
 export const CODEX_SETUP_PATH = 'codex/setup.sh';
+
+/**
+ * Install note shipped next to `codex/setup.sh`. Not a host-read path: it states
+ * the run → trust → use order, because a non-managed hook does not run until the
+ * user approves it in `/hooks`.
+ */
+export const CODEX_README_PATH = 'codex/README.md';
 
 /** Instruction files prefixed with this are scoped to one agent in the source pack. */
 export const AGENT_SCOPED_PREFIX = 'zeus-';
@@ -592,22 +601,52 @@ export const ANTIGRAVITY_MODEL_DECISION = 'model_decision';
 export const ANTIGRAVITY_RULE_TRIGGERS = Object.freeze(['always_on', 'model_decision', 'glob', 'manual']);
 
 /**
- * Antigravity custom agents, from `antigravity.google/docs/subagents`.
+ * Antigravity custom agents, documented at `antigravity.google/docs/subagents`.
  *
  * A custom agent is `.agents/agents/<name>.md` (or `<name>/agent.md`) with YAML
- * frontmatter and a body that is the system prompt. The frontmatter is the one
- * place in this port that declares a per-specialist capability restriction:
- * `tools` is written as an allowlist of built-in tool names. Whether the host
- * applies that list is **unverified** — the frontmatter contract is not
- * publicly documented, so the report calls it `declared-unverified`, not
- * enforced.
+ * frontmatter and a body that is the system prompt. The frontmatter contract is
+ * published on that page (`name`, `description`, `model`, `tools`,
+ * `commandExecutionPolicy`, `skills`, `mainAgent`, `subagent`, …); what is **not
+ * observed** is the app applying every key: F2 is the step that proves it in
+ * 2.32.2. Until then the report calls the per-agent restriction
+ * `declared-unverified`, never enforced.
  */
 export const ANTIGRAVITY_AGENT_DIR = '.agents/agents';
+
+/**
+ * Closed set of agent-frontmatter keys this port may write.
+ *
+ * The emitter asserts membership (`assertAgentFrontmatterKeys`) and
+ * `tests/antigravity.test.mjs` fails on any key outside it, so a future IR field
+ * cannot leak into an agent file unnoticed. `mcpServers` is **deliberately
+ * absent**: the workspace `.agents/mcp_config.json` provides the servers (the
+ * documented path) and the inner shape of the per-agent key is not published.
+ *
+ * @type {readonly string[]}
+ */
+export const ANTIGRAVITY_AGENT_FRONTMATTER_KEYS = Object.freeze([
+  'name',
+  'description',
+  'model',
+  'commandExecutionPolicy',
+  'tools',
+  'skills',
+  'mainAgent',
+  'subagent',
+]);
 
 /** Skills root. Same `<name>/SKILL.md` layout the Codex bundle uses. */
 export const ANTIGRAVITY_SKILL_DIR = '.agents/skills';
 
-/** MCP configuration read from the workspace customization root. */
+/**
+ * MCP configuration read from the workspace customization root.
+ *
+ * `antigravity.google/docs/customization-discovery` lists
+ * `.agents/mcp_config.json` as a workspace source and marks it “Available on:
+ * Antigravity App, Antigravity CLI”. The global file
+ * (`~/.gemini/config/mcp_config.json`) remains the fallback scope, which is what
+ * `antigravity/setup.sh --install-mcp` merges into.
+ */
 export const ANTIGRAVITY_MCP_CONFIG_PATH = '.agents/mcp_config.json';
 
 /** Hook registration read from the workspace customization root. */
@@ -633,9 +672,13 @@ export const ANTIGRAVITY_README_PATH = 'antigravity/README.md';
  * `PreToolUse` matcher: a regex over the documented tool names this guard
  * decides about (`antigravity.google/docs/hooks`, "Matcher"). The write tools
  * are one matcher group because they share one policy.
+ *
+ * Anchored on purpose: an unanchored alternative matches any future tool name
+ * that merely **contains** `run_command`, and silently misses none of the four.
+ * The validator rejects the unanchored form.
  */
 export const ANTIGRAVITY_HOOK_MATCHER =
-  'run_command|write_to_file|replace_file_content|multi_replace_file_content';
+  '^(run_command|write_to_file|replace_file_content|multi_replace_file_content)$';
 
 /**
  * The complete documented tool vocabulary (`antigravity.google/docs/hooks`,

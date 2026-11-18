@@ -2,22 +2,26 @@
  * `PORTABILITY.md` renderer for the Antigravity target.
  *
  * Deterministic by construction: no timestamps, no host paths, tables in bundle
- * order. Five facts drive every line:
+ * order. Six facts drive every line:
  *
  * 1. `AGENTS.md` carries no frontmatter and is `always_on` as a whole, while a
  *    rule under `.agents/rules/` needs a valid `trigger` or the host discards it
  *    without a message.
  * 2. A custom agent (`.agents/agents/<name>.md`) declares an explicit `tools[]`
- *    allowlist and a `commandExecutionPolicy`. The host has the concept
- *    (`CustomAgentSpec` / `GetAllCustomAgentConfigs`) but the frontmatter
- *    contract is not publicly documented, so the restriction is
- *    `declared-unverified` — never claimed as enforced.
+ *    allowlist, a `commandExecutionPolicy`, and the role flags `mainAgent` /
+ *    `subagent`. The contract is documented at
+ *    `antigravity.google/docs/subagents`; the app applying it in 2.32.2 is not
+ *    observed until F2, so the restriction is `declared-unverified` — never
+ *    claimed as enforced.
  * 3. The hook payload carries no agent identity, so the guard applies a global
  *    policy only. That hook contract is documented and real.
  * 4. `skills[]` is copied per agent as skill paths; whether the host applies the
- *    list is part of the same unverified frontmatter contract.
+ *    list is part of the same unverified application.
  * 5. The rules layer has two host limits: 24,000 bytes per file and a
  *    20,000-token aggregate for `always_on` content.
+ * 6. MCP is read from the workspace `.agents/mcp_config.json` (documented) and,
+ *    as a fallback, the global `~/.gemini/config/mcp_config.json`. The per-agent
+ *    `mcpServers` key is **not** emitted: its inner shape is not published.
  *
  * @module emit/antigravity-report
  */
@@ -52,6 +56,7 @@ export function renderAntigravityReport(report) {
   const agentRules = report.rules.filter((rule) => !rule.zeusScoped);
   const zeusRules = report.rules.filter((rule) => rule.zeusScoped);
   const sandboxed = report.agents.filter((agent) => agent.policy === 'sandbox').length;
+  const primaryAgents = report.agents.filter((agent) => agent.mainAgent).length;
 
   push('# Portability report — pantheon-opencode → Antigravity');
   push();
@@ -68,7 +73,7 @@ export function renderAntigravityReport(report) {
   push('## Garantias e não-garantias');
   push();
   push('1. A política global de tools e caminhos é aplicada pelo host com o hook `PreToolUse` emitido em `.agents/hooks.json`; `decision: deny` em stdout é contrato documentado.');
-  push('2. Restrição por especialista é **declarada, não verificada**: cada `.agents/agents/<name>.md` declara `tools[]` e `commandExecutionPolicy`, e o host possui o conceito (`CustomAgentSpec` / `GetAllCustomAgentConfigs`), mas o contrato de frontmatter não é documentado publicamente. Status: `declared-unverified` — ver “Como provar”.');
+  push('2. Restrição por especialista é **declarada, não verificada no app**: cada `.agents/agents/<name>.md` declara `tools[]`, `commandExecutionPolicy`, `mainAgent` e `subagent`; o contrato está documentado em `antigravity.google/docs/subagents`, mas a aplicação no app 2.32.2 **não foi observada** até a fase F2. Status: `declared-unverified` — ver “Como provar”.');
   push('3. O hook cobre **apenas** a política global: o payload de `PreToolUse` não carrega identidade de agente, então nenhuma regra por especialista é derivada dele.');
   push('4. Gates de aprovação humana são processo de trabalho, não permissão de ferramenta — o port não os impõe.');
   push();
@@ -85,6 +90,7 @@ export function renderAntigravityReport(report) {
   push(`| \`AGENTS.md\` cost | ${report.agentsMd.bytes} bytes (~${report.agentsMd.tokens} tokens) |`);
   push(`| Rules-layer total (AGENTS.md + every rule) | ${report.layer.bytes} bytes |`);
   push(`| Agents with \`commandExecutionPolicy: sandbox\` | ${sandboxed} of ${report.agents.length} |`);
+  push(`| Agents with \`mainAgent: true\` (primary-agent selector) | ${primaryAgents} of ${report.agents.length} |`);
   push(`| Emitted MCP servers | ${report.mcp.servers.length} |`);
   push(`| Body rewrites applied | ${report.rewrites.length} |`);
   push(`| Prose mentions left for the reader | ${report.mentions.length} |`);
@@ -97,7 +103,7 @@ export function renderAntigravityReport(report) {
   push('| Status | Meaning | Where it applies here |');
   push('|---|---|---|');
   push(
-    '| `declared-unverified` | o artefato declara a restrição e o host possui o conceito, mas o contrato de frontmatter não é documentado publicamente — aplicação não verificada | every `.agents/agents/<name>.md`: `tools[]` and `commandExecutionPolicy` are declared per agent; whether the host applies them is not proven |',
+    '| `declared-unverified` | o artefato declara a restrição e o contrato está documentado em `antigravity.google/docs/subagents`, mas a aplicação no app 2.32.2 **não foi observada** até F2 — aplicação não verificada | every `.agents/agents/<name>.md`: `tools[]`, `commandExecutionPolicy`, `mainAgent` e `subagent` são declarados por agente; se o host os aplica não está provado |',
   );
   push(
     '| `enforced-global` | the host applies the rule without knowing which agent made the call | `.agents/hooks.json` + `.agents/hooks/guard-antigravity.mjs`: `rm -rf`, `sudo`/`doas`, `git push --force`, protected write paths and writes outside `workspacePaths` |',
@@ -122,16 +128,25 @@ export function renderAntigravityReport(report) {
   push('`delegate` → `invoke_subagent`; `question` → `ask_question` (only when the source');
   push('declares it). Every other plugin-only key contributes no tool.');
   push();
-  push('| Agent | `tools[]` | `commandExecutionPolicy` | `skills` | `mcpServers` |');
-  push('|---|---|---|---|---|');
+  push('| Agent | `tools[]` | `commandExecutionPolicy` | `skills` | `mainAgent` | `subagent` |');
+  push('|---|---|---|---|---|---|');
   for (const agent of report.agents) {
     const tools = agent.tools.length <= 4
       ? agent.tools.map(codeSpan).join(', ')
       : `${agent.tools.length} tools: ${agent.tools.slice(0, 3).map(codeSpan).join(', ')}, …`;
     const skills = agent.skills.length === 0 ? '—' : counted(agent.skills.length);
-    const servers = agent.mcpServers.length === 0 ? '—' : agent.mcpServers.map(codeSpan).join(', ');
-    push(`| \`${agent.id}\` | ${tools} | \`${agent.policy}\` | ${skills} | ${servers} |`);
+    push(
+      `| \`${agent.id}\` | ${tools} | \`${agent.policy}\` | ${skills} | ${agent.mainAgent ? '`true`' : '`false`'} | ${agent.subagent ? '`true`' : '`false`'} |`,
+    );
   }
+  push();
+  push('`mainAgent` and `subagent` are derived from the source `mode`, row for row,');
+  push('never inherited from the host default (both `true`). `primary` → `true`/`false`');
+  push('(`zeus`); `all` → `true`/`true` (the eleven agents the source marks usable in');
+  push('both roles); `subagent` → `false`/`true` (`apollo`, `gaia`). The primary-agent');
+  push('selector therefore lists 12 names by the semantics of `all` — isso é fidelidade');
+  push('à fonte, não ruído. Whether the app honours these flags is part of the');
+  push('`declared-unverified` application, not a claim made here.');
   push();
   push('Size of the whole list, per agent, with the exact tool names:');
   push();
@@ -143,10 +158,11 @@ export function renderAntigravityReport(report) {
   push();
   push('The build fails if any token falls outside `ANTIGRAVITY_TOOL_ALLOWLIST`, the');
   push('twenty names the hooks docs list. That list is the only public source for tool');
-  push('names; the custom-agent frontmatter itself is undocumented, so the emitter');
-  push('refuses anything outside it rather than guessing. A name the host cannot');
-  push('resolve can make a subagent **hang** (a reported host hazard), so a silent');
-  push('emission is not an option; the failure message names both the token and the agent.');
+  push('names, so the emitter refuses anything outside it rather than guessing — the');
+  push('frontmatter documents `tools` as a list, not every name it accepts. A name the');
+  push('host cannot resolve can make a subagent **hang** (a reported host hazard), so a');
+  push('silent emission is not an option; the failure message names both the token and');
+  push('the agent.');
   push();
   if (report.agents.some((agent) => agent.droppedSkills.length > 0)) {
     push('Declared skills with no shipped `SKILL.md` were dropped instead of written as');
@@ -200,26 +216,29 @@ export function renderAntigravityReport(report) {
   push(`\`${report.mcp.configPath}\` is built as an object (never by string`);
   push('concatenation) with the two stdio servers at');
   push('`${PANTHEON_BUNDLE_ROOT}/mcp/venv/bin/python3`, each with `PANTHEON_HOME` and');
-  push('`PANTHEON_PROJECT` in `env`. Every agent also declares the servers its IR');
-  push('named, with the same placeholder, because the agent file cannot rely on a');
-  push('relative entrypoint. The host types that field as `object[]` and does not');
-  push('publish its inner schema, so each entry is a single-key mapping — server name');
-  push('→ the same `command`/`args`/`env` object `mcp_config.json` uses — instead of');
-  push('an invented `name` key.');
+  push('`PANTHEON_PROJECT` in `env`. This is the workspace file the host documents');
+  push('(`antigravity.google/docs/customization-discovery`), so it is the path a');
+  push('workspace-installed bundle uses first.');
+  push();
+  push('**`mcpServers` per agent is not emitted.** The agent frontmatter types the key as');
+  push('`object[]` with default `[]` and publishes no inner shape; a half-written block');
+  push('is worse than none, because an unreadable field can invalidate the file. The');
+  push('servers are therefore declared once, in the workspace `mcp_config.json`, and');
+  push('every agent sees them through the host\'s MCP layer. This is a conscious');
+  push('degradation, revisit only with evidence (see `docs/research/2026-11-18-`');
+  push('`antigravity-codex.md`, LACUNAS L1).');
   push();
   push('Not expressed: the per-agent **MCP tool** allowlist (`mcp_tools:` in the');
   push('source). The host has `enabledTools` / `disabledTools` per server, not per');
   push('agent, so writing them from one agent\'s list would silently restrict every');
   push('other agent. The restriction survives as prose in the agent body.');
   push();
-  push('**Where the host reads MCP from.** The documented locations are');
-  push('`~/.gemini/config/mcp_config.json` (global) and `plugins/<name>/mcp_config.json`.');
-  push('`.agents/mcp_config.json` is emitted because the customization root accepts it,');
-  push('but that path is **not documented**, so it may not be loaded at all. The file is');
-  push('kept as the bundle\'s resolved source; `antigravity/setup.sh --install-mcp`');
-  push('merges it into the global file by server key, preserving unrelated entries and');
-  push('writing a `.bak` first. `--dry-run --install-mcp` prints the key diff without');
-  push('writing.');
+  push('**Where the host reads MCP from.** The workspace `.agents/mcp_config.json` is a');
+  push('documented source (“Available on: Antigravity App, Antigravity CLI”), and');
+  push('`~/.gemini/config/mcp_config.json` is the global file for the same server map.');
+  push('`antigravity/setup.sh --install-mcp` is a **fallback**: it merges the bundle\'s');
+  push('servers into the global file by key, preserving unrelated entries and writing a');
+  push('`.bak` first. `--dry-run --install-mcp` prints the key diff without writing.');
   push();
   push('`pantheon-resources` lists agents and skills from YAML frontmatter, so the');
   push('`mcp-home/` mirror keeps that shape even though the agents themselves are a');
@@ -292,7 +311,7 @@ export function renderAntigravityReport(report) {
   push('| Source feature | In this target | Consequence |');
   push('|---|---|---|');
   push(
-    '| per-agent `permission` map | `tools[]` allowlist + `commandExecutionPolicy` | the restriction is **declared**, not verified: the host concept exists, the frontmatter contract is undocumented. Nor does the **pattern** survive: a grant restricted to `git *` becomes plain `run_command` |',
+    '| per-agent `permission` map | `tools[]` allowlist + `commandExecutionPolicy` | the restriction is **declared**; the app applying it in 2.32.2 is not observed until F2. Nor does the **pattern** survive: a grant restricted to `git *` becomes plain `run_command` |',
   );
   push(
     '| `permission.bash` patterns (`iris`: `git *`, `gh *`) | `run_command` granted; the global hook only denies destructive commands | `iris` is not confined to git/gh by the host. The scope stays prose |',
@@ -303,10 +322,12 @@ export function renderAntigravityReport(report) {
   push(
     '| delegation (`task.<agent>: allow`) | `invoke_subagent` granted | the tool is there; the target allowlist is prose, and `task: "*": deny` cannot be expressed |',
   );
-  push('| `mode` (`primary` / `all` / `subagent`) | omitted | `mainAgent` and `subagent` default to `true`; no value is invented |');
   push('| `reasoning_effort`, `temperature`, `routing.yml` | omitted | model choice and settings belong to the session or the routing layer |');
   push(
     '| per-agent `mcp_tools` allowlist | servers only, no tool filter | `enabledTools` is per server, so one agent\'s list would restrict all of them. Prose |',
+  );
+  push(
+    '| per-agent `mcpServers` | not emitted; the workspace `mcp_config.json` declares the servers | the key is typed `object[]` with an unpublished inner shape, so any block is a guess that can invalidate the file. Every agent reaches the same servers through the host\'s MCP layer |',
   );
   push('| plugin-only keys (`todowrite`, `todoread`, `vision_describe`, `pantheon_*`) | no tool | no equivalent exists in the documented tool set. Prose |');
   push('| `question` | `ask_question`, only where declared | three agents declare it; the others get no question tool |');
@@ -314,6 +335,12 @@ export function renderAntigravityReport(report) {
   push(
     '| Zeus-only `zeus-*` instructions folded into Zeus\'s own prompt (Codex, zcode) | five extra flat `agent-zeus-*.md` rules | Zeus\'s rule body plus those five is past the 24,000-byte ceiling of a rule file, so inlining them would be truncated. They stay scoped as separate `model_decision` rules |',
   );
+  push();
+
+  push('`mode` is the one source field that does **not** appear in this table:');
+  push('`primary`, `all` and `subagent` map row for row to `mainAgent`/`subagent`,');
+  push('so the primary-agent selector lists **12 names** because eleven agents are');
+  push('`all` in the source — isso é fidelidade à fonte, não ruído.');
   push();
 
   push('## h) Not emitted, and why');
@@ -329,9 +356,12 @@ export function renderAntigravityReport(report) {
   push('- **`globs` in any frontmatter.** It is required only for `trigger: glob`, and');
   push('  every rule here is `model_decision`. Writing it would suggest a file-pattern');
   push('  activation this bundle does not have.');
-  push('- **`mainAgent`, `subagent`, `inheritMcp`, `plugins`.** The IR declares none of');
-  push('  them, and the host defaults match how the source pack is used. A value here');
-  push('  would be invented, not ported.');
+  push('- **`mcpServers` per agent.** Its inner shape is not published (the field is');
+  push('  typed `object[]` with no documented keys); the workspace `mcp_config.json`');
+  push('  declares the servers instead, and no agent ends up with a guess that could');
+  push('  invalidate its file.');
+  push('- **`inheritMcp`, `plugins`.** The IR declares neither and no public page');
+  push('  defines them for a workspace custom agent; writing one would be invention.');
   push('- **A plugin manifest.** This bundle is a workspace customization tree, not a');
   push('  distributable plugin; `plugin.json` would add an install path nothing asks for.');
   push();
@@ -385,10 +415,16 @@ export function renderAntigravityReport(report) {
     '| all active global and `always_on` rules share a 20,000-token budget; past it the largest files are demoted to pointers | same page, “Size limits and token budgets” |',
   );
   push(
-    '| custom agents live under an `agents` directory of the customization root; the installed host exposes `CustomAgentSpec` / `GetAllCustomAgentConfigs` | **not publicly documented.** `.agents/agents/` works in practice; no docs page describes discovery or the frontmatter |',
+    '| custom agents live at `.agents/agents/<name>.md` (or `<name>/agent.md`), discovered under the `agents` directory of the customization root | `antigravity.google/docs/subagents` + `antigravity.google/docs/customization-discovery` |',
   );
   push(
-    '| `tools`, `model`, `commandExecutionPolicy` and `skills` in agent frontmatter | **not publicly documented.** The names come from the host\'s own `CustomAgentSpec`; this port emits them but claims no verified contract — see `declared-unverified` and “Como provar” |',
+    '| the agent frontmatter keys this port writes — `name`, `description`, `model`, `commandExecutionPolicy`, `tools`, `skills`, `mainAgent`, `subagent` — are documented | `antigravity.google/docs/subagents`, frontmatter table. **Application in the app 2.32.2 is not observed** until F2 — see `declared-unverified` and “Como provar” |',
+  );
+  push(
+    '| `mainAgent` and `subagent` both default to `true`; `mainAgent` makes the agent selectable as a primary agent, `subagent` makes it invocable through `invoke_subagent` | same page. The port writes both flags explicitly from the source `mode` (`primary` → `true`/`false`, `all` → `true`/`true`, `subagent` → `false`/`true`); it never relies on the default |',
+  );
+  push(
+    '| `mcpServers` in agent frontmatter is typed `object[]`, default `[]`, with **no published inner shape** | same page. **Not emitted**: the shape is a guess and an unreadable field can invalidate the file |',
   );
   push(
     '| a name outside the tool vocabulary may make the subagent **hang** | **unverified.** No public page states it; the emitter still refuses to emit an unknown name |',
@@ -400,10 +436,10 @@ export function renderAntigravityReport(report) {
     '| `run_command` takes `CommandLine`; the three write tools take `TargetFile` | same page, “File and directory operations” + “System and execution” |',
   );
   push(
-    '| `skills` is a `string[]` of skill paths; skills live at `.agents/skills/<name>/SKILL.md` and are scanned one level deep | path and scan depth documented at `antigravity.google/docs/customization-discovery`, “Where Antigravity looks” + “Scan depth”; the `skills[]` key itself belongs to the undocumented agent frontmatter |',
+    '| `skills` is a `string[]` of skill paths; skills live at `.agents/skills/<name>/SKILL.md` and are scanned one level deep | path and scan depth documented at `antigravity.google/docs/customization-discovery`; the `skills[]` key is documented at `antigravity.google/docs/subagents` |',
   );
   push(
-    '| MCP is read from `~/.gemini/config/mcp_config.json` (global) and `plugins/<name>/mcp_config.json`; `.agents/mcp_config.json` is emitted but is not a documented location | `antigravity.google/docs/mcp`; on the installed 2.32.2 host `~/.gemini/config/mcp_config.json` exists (0 bytes) |',
+    '| MCP is read from the workspace `.agents/mcp_config.json` (Available on: Antigravity App, Antigravity CLI) and from the global `~/.gemini/config/mcp_config.json` | `antigravity.google/docs/customization-discovery` + `antigravity.google/docs/mcp`; on the installed 2.32.2 host `~/.gemini/config/mcp_config.json` exists (0 bytes) |',
   );
   push(
     '| `mcp_config.json` holds a root `mcpServers` map; a local server uses `command`/`args`/`env`/`cwd`, a remote one `serverUrl`; `enabledTools`/`disabledTools` are per server | `antigravity.google/docs/mcp`, “MCP configuration structure” + “MCP configuration properties” |',
@@ -440,6 +476,12 @@ export function renderAntigravityReport(report) {
   push('   agentes + 5 `agent-zeus-*`) e os **14 agentes**.');
   push('4. Invoque um subagente **por nome** (por exemplo `hermes`) e confirme que ele');
   push('   responde com a persona esperada.');
+  push('5. Confirme que o seletor de agente primário lista **12 nomes** (`zeus` + os 11');
+  push('   `all`), não 14: `apollo` e `gaia` são `subagent` na fonte. Doze nomes é a');
+  push('   semântica de `all` preservada — isso é fidelidade à fonte, não ruído. Se os');
+  push('   14 continuarem selecionáveis, `mainAgent`/`subagent` não estão sendo');
+  push('   aplicados: registre a observação, não ajuste o relatório para combinar com');
+  push('   ela.');
   push();
   push('Se os 14 agentes não aparecerem no painel, ou se a invocação por nome falhar,');
   push('o contrato de frontmatter estava errado: este relatório precisa ser corrigido');

@@ -10,11 +10,13 @@
  * (the CLI reads them) and the Python servers arrive through `bundle.mcp`.
  *
  * Codex shape, as documented by the host:
- *   - one TOML per agent (`name`, `description`, `developer_instructions`) and
+ *   - one TOML per agent (`name`, `description`, `developer_instructions`, and
+ *     `[features] shell_tool = false` when the source grants no shell) and
  *     **no** `sandbox_mode`, `approval_policy`, `model_provider` or `mcp_servers`
  *     in that file: a custom agent cannot set them;
- *   - one hierarchical `AGENTS.md`, plain markdown, no frontmatter, truncated by
- *     the host past `project_doc_max_bytes` (32768) when the chain is concatenated;
+ *   - one hierarchical `AGENTS.md`, plain markdown, no frontmatter; the host
+ *     truncates it past `project_doc_max_bytes` (32768) without a documented
+ *     warning, so the build fails above that size instead of emitting it;
  *   - MCP servers and hooks in `.codex/config.toml` / `.codex/hooks.json`, which
  *     are bundle-scoped, not agent-scoped.
  *
@@ -26,6 +28,7 @@ import {
   CODEX_AGENTS_MD,
   CODEX_AGENTS_MD_MAX_BYTES,
   CODEX_AGENT_DIR,
+  CODEX_README_PATH,
   CODEX_SETUP_PATH,
   CODEX_SKILL_DIR,
   MCP_BUNDLE_DIR,
@@ -37,6 +40,7 @@ import {
   CODEX_HOOKS_PATH,
   renderCodexConfig,
   renderCodexHooks,
+  renderCodexReadme,
 } from './codex-config.mjs';
 import { renderCodexReport } from './codex-report.mjs';
 import { renderCodexSetup, renderMcpRequirements } from './mcp-render.mjs';
@@ -54,7 +58,7 @@ export { instructionId };
  * @typedef {Object} CodexReport
  * @property {string} sourceDir
  * @property {{bytes: number, maxBytes: number, overLimit: boolean, shared: {file: string, bytes: number}[], scoped: {file: string, bytes: number}[]}} agentsMd
- * @property {{id: string, bytes: number, zeusInstructions: number}[]} agents
+ * @property {{id: string, bytes: number, zeusInstructions: number, shellToolDisabled: boolean}[]} agents
  * @property {{id: string, references: string[]}[]} skills
  * @property {{servers: string[]}} mcp
  * @property {import('../ir/types.mjs').VocabHit[]} rewrites
@@ -184,6 +188,11 @@ export function buildCodex(bundle, options) {
       name: ir.name,
       description: ir.description,
       developer_instructions: body,
+      // C-3: a capability restriction, declared only when the source granted no
+      // shell. It never encodes a per-agent rule matrix — that has no host field
+      // here — and its per-agent application is not observed, so `PORTABILITY.md`
+      // reports it as `allowlist-only`.
+      ...(ir.capabilities.execShell === false ? { features: { shell_tool: false } } : {}),
     });
     files.set(relPath, content);
 
@@ -191,15 +200,29 @@ export function buildCodex(bundle, options) {
       id,
       bytes: bytes(content),
       zeusInstructions: appended === '' ? 0 : zeus.length,
+      shellToolDisabled: ir.capabilities.execShell === false,
     });
     report.rewrites.push(...rewrites);
     report.mentions.push(...mentions);
   }
 
   const agentsMd = renderAgentsMd(shared);
-  files.set(CODEX_AGENTS_MD, agentsMd);
   report.agentsMd.bytes = bytes(agentsMd);
   report.agentsMd.overLimit = report.agentsMd.bytes > CODEX_AGENTS_MD_MAX_BYTES;
+
+  // C-2: the host truncates the `AGENTS.md` chain at `project_doc_max_bytes` and
+  // does not document that it warns about it. A truncated instruction chain is a
+  // silent loss of rules, so the build fails with the real size instead of
+  // emitting a file the host will cut.
+  if (report.agentsMd.overLimit) {
+    throw new Error(
+      `${CODEX_AGENTS_MD} is ${report.agentsMd.bytes} bytes, over the ${CODEX_AGENTS_MD_MAX_BYTES}-byte ` +
+        'project_doc_max_bytes ceiling; Codex truncates the excess and does not document a warning, ' +
+        'so the build fails instead of emitting a truncated instruction chain',
+    );
+  }
+
+  files.set(CODEX_AGENTS_MD, agentsMd);
 
   for (const { ir: skill, raw, files: refFiles } of bundle.skills) {
     files.set(`${CODEX_SKILL_DIR}/${skill.id}/SKILL.md`, raw);
@@ -244,6 +267,7 @@ export function buildCodex(bundle, options) {
       files.set(`${MCP_HOME_DIR}/skills/${skill.id}/SKILL.md`, raw);
     }
     files.set(CODEX_SETUP_PATH, renderCodexSetup());
+    files.set(CODEX_README_PATH, renderCodexReadme());
   }
 
   const reportText = renderCodexReport(report);
@@ -251,11 +275,6 @@ export function buildCodex(bundle, options) {
 
   /** @type {string[]} */
   const warnings = [];
-  if (report.agentsMd.overLimit) {
-    warnings.push(
-      `warning: ${CODEX_AGENTS_MD} is ${report.agentsMd.bytes} bytes, over the ${CODEX_AGENTS_MD_MAX_BYTES}-byte project_doc_max_bytes ceiling; Codex truncates the excess silently`,
-    );
-  }
   if (bundle.mcp.servers.length === 0) {
     warnings.push('warning: source has no src/mcp/ — no config.toml, no setup.sh and no Python servers were emitted');
   }

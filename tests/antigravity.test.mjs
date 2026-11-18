@@ -21,6 +21,8 @@ import {
   validateRuleFrontmatter,
 } from '../src/emit/antigravity.mjs';
 import {
+  agentRolesFor,
+  assertAgentFrontmatterKeys,
   buildToolList,
   declaredMcpServers,
   executionPolicyFor,
@@ -37,6 +39,7 @@ import { parseDocument } from '../src/parse/frontmatter.mjs';
 import {
   ANTIGRAVITY_AGENTS_MD,
   ANTIGRAVITY_AGENT_DIR,
+  ANTIGRAVITY_AGENT_FRONTMATTER_KEYS,
   ANTIGRAVITY_ALWAYS_ON_TOKEN_BUDGET,
   ANTIGRAVITY_HOOKS_PATH,
   ANTIGRAVITY_HOOK_MATCHER,
@@ -255,21 +258,97 @@ test('every agent file carries exactly the documented frontmatter keys', () => {
     const relPath = `${ANTIGRAVITY_AGENT_DIR}/${id}.md`;
     const data = parseAgentFrontmatter(relPath, artifact(relPath));
 
-    assert.deepEqual(Object.keys(data), [
-      'name',
-      'description',
-      'model',
-      'commandExecutionPolicy',
-      'tools',
-      'skills',
-      'mcpServers',
-    ], `${id}: no key outside the documented set`);
+    const expected = ['name', 'description', 'model', 'commandExecutionPolicy', 'tools'];
+    if (ir.skills.length > 0) expected.push('skills');
+    expected.push('mainAgent', 'subagent');
+    assert.deepEqual(Object.keys(data), expected, `${id}: no key outside the documented set`);
     assert.equal(data.name, ir.name, `${id}: name from the IR`);
     assert.equal(data.description, ir.description, `${id}: description from the IR`);
     assert.equal(data.model, 'inherit', `${id}: the session tier is inherited`);
     assert.ok(['off', 'sandbox'].includes(data.commandExecutionPolicy), `${id}: policy is from the emitted two`);
     assert.ok(Array.isArray(data.tools) && data.tools.length > 0, `${id}: a capability list is present`);
   }
+});
+
+test('frontmatter-keys: the closed set is the only way in, and mcpServers is out', () => {
+  assert.deepEqual([...ANTIGRAVITY_AGENT_FRONTMATTER_KEYS], [
+    'name',
+    'description',
+    'model',
+    'commandExecutionPolicy',
+    'tools',
+    'skills',
+    'mainAgent',
+    'subagent',
+  ]);
+  assert.equal(assertAgentFrontmatterKeys([...ANTIGRAVITY_AGENT_FRONTMATTER_KEYS], 'x'), true);
+
+  // The gate is what stops an IR field from leaking into an agent file.
+  for (const rogue of ['mcpServers', 'inheritMcp', 'plugins', 'mode', 'permission', 'temperature']) {
+    assert.throws(
+      () => assertAgentFrontmatterKeys(['name', rogue], 'hermes'),
+      new RegExp(`agent hermes: frontmatter key "${rogue}" is outside the closed set`),
+      `${rogue}: must be rejected`,
+    );
+    assert.ok(!ANTIGRAVITY_AGENT_FRONTMATTER_KEYS.includes(rogue));
+  }
+
+  const { files } = real();
+  const agentPaths = [...files.keys()].filter((relPath) => relPath.startsWith(`${ANTIGRAVITY_AGENT_DIR}/`));
+  assert.equal(agentPaths.length, 14, 'the scan is not vacuous');
+  for (const relPath of agentPaths) {
+    const data = parseAgentFrontmatter(relPath, /** @type {string} */ (files.get(relPath)));
+    for (const key of Object.keys(data)) {
+      assert.ok(ANTIGRAVITY_AGENT_FRONTMATTER_KEYS.includes(key), `${relPath}: ${key} is in the closed set`);
+    }
+    assert.equal('mcpServers' in data, false, `${relPath}: mcpServers is not emitted`);
+  }
+});
+
+test('mainAgent and subagent are derived from mode, one row per source value', () => {
+  // The three values the source declares, plus the conservative fallback.
+  assert.deepEqual(agentRolesFor('primary'), { mainAgent: true, subagent: false });
+  assert.deepEqual(agentRolesFor('all'), { mainAgent: true, subagent: true });
+  assert.deepEqual(agentRolesFor('subagent'), { mainAgent: false, subagent: true });
+  assert.deepEqual(agentRolesFor(undefined), { mainAgent: false, subagent: true });
+
+  real();
+  const primaries = [];
+  const subagentOnly = [];
+  for (const { id, sourceMode } of /** @type {import('../src/ir/build.mjs').IrBundle} */ (bundle).agents) {
+    const data = parseAgentFrontmatter(`${ANTIGRAVITY_AGENT_DIR}/${id}.md`, artifact(`${ANTIGRAVITY_AGENT_DIR}/${id}.md`));
+    const expected = agentRolesFor(sourceMode);
+    assert.equal(data.mainAgent, expected.mainAgent, `${id}: mainAgent`);
+    assert.equal(data.subagent, expected.subagent, `${id}: subagent`);
+    if (data.mainAgent === true) primaries.push(id);
+    if (data.mainAgent === false) subagentOnly.push(id);
+  }
+
+  // `all` means both roles: the selector lists zeus plus the eleven `all` agents.
+  // The IR keeps the cross-target normalisation (`all` → `subagent`); the raw
+  // value the role flags need is `sourceMode`.
+  const hermesEntry = /** @type {import('../src/ir/build.mjs').IrBundle} */ (bundle).agents.find((entry) => entry.id === 'hermes');
+  assert.equal(hermesEntry?.sourceMode, 'all');
+  assert.equal(hermesEntry?.ir.mode, 'subagent');
+
+  assert.equal(primaries.length, 12, 'exactly twelve agents carry mainAgent: true');
+  assert.deepEqual(primaries.sort(), [
+    'aphrodite',
+    'athena',
+    'demeter',
+    'hephaestus',
+    'hermes',
+    'iris',
+    'mnemosyne',
+    'nyx',
+    'prometheus',
+    'talos',
+    'themis',
+    'zeus',
+  ]);
+  assert.deepEqual(subagentOnly.sort(), ['apollo', 'gaia'], 'only the source `subagent` pair loses mainAgent');
+  assert.equal(real().report.agents.filter((agent) => agent.mainAgent).length, 12);
+  assert.equal(real().report.agents.filter((agent) => agent.subagent).length, 13);
 });
 
 test('tools[] is the capability mapping, in documented order', () => {
@@ -441,6 +520,30 @@ test('.agents/hooks.json registers PreToolUse for shell and the three write tool
   assert.deepEqual(validateAntigravityHooks(content), []);
 });
 
+test('matcher is anchored and the validator rejects the unanchored form', () => {
+  assert.equal(
+    ANTIGRAVITY_HOOK_MATCHER,
+    '^(run_command|write_to_file|replace_file_content|multi_replace_file_content)$',
+  );
+
+  const pattern = new RegExp(ANTIGRAVITY_HOOK_MATCHER);
+  for (const tool of ['run_command', 'write_to_file', 'replace_file_content', 'multi_replace_file_content']) {
+    assert.equal(pattern.test(tool), true, `${tool}: covered`);
+  }
+  // An unanchored matcher matches by substring; the anchored one must not.
+  assert.equal(pattern.test('run_command_extra'), false, 'no substring match');
+  assert.equal(pattern.test('xwrite_to_file'), false, 'no prefix match');
+  assert.equal(pattern.test('BashOutput'), false, 'an undocumented name never matches');
+
+  const doc = JSON.parse(artifact(ANTIGRAVITY_HOOKS_PATH));
+  doc['pantheon-guard'].PreToolUse[0].matcher =
+    'run_command|write_to_file|replace_file_content|multi_replace_file_content';
+  const problems = validateAntigravityHooks(JSON.stringify(doc));
+  assert.ok(problems.some((problem) => /must be anchored/.test(problem)), 'unanchored matcher is drift');
+  assert.ok(problems.some((problem) => /must be exactly/.test(problem)), 'and it is not the emitted constant');
+  assert.deepEqual(validateAntigravityHooks(artifact(ANTIGRAVITY_HOOKS_PATH)), []);
+});
+
 test('the guard is emitted next to the shared parser and speaks stdout JSON only', () => {
   const { files } = real();
   assert.equal(files.get(ANTIGRAVITY_HOOK_PATH), readAntigravityGuardAssets().adapter);
@@ -537,7 +640,8 @@ test('setup.sh --install-mcp merges into a temp HOME, keeps foreign keys and bac
   // Without the flag, a real bundle (with MCP servers) still leaves $HOME alone.
   const unflagged = spawnSync('sh', [setup], { encoding: 'utf8', env });
   assert.equal(unflagged.status, 0, unflagged.stderr);
-  assert.match(unflagged.stdout, /MCP servers may need --install-mcp/);
+  assert.match(unflagged.stdout, /MCP servers load from the workspace \.agents\/mcp_config\.json/);
+  assert.match(unflagged.stdout, /--install-mcp is the fallback/);
   assert.equal(fs.existsSync(path.join(home, '.gemini')), false, 'no --install-mcp means no $HOME write');
 
   const dest = path.join(home, '.gemini', 'config', 'mcp_config.json');
@@ -608,8 +712,8 @@ test('setup.sh without --install-mcp never touches $HOME and prints the hint', (
 
   const normal = spawnSync('sh', [setup], { encoding: 'utf8', env });
   assert.equal(normal.status, 0, normal.stderr);
-  assert.match(normal.stdout, /MCP servers may need --install-mcp/);
-  assert.match(normal.stdout, /workspace location is not published/);
+  assert.match(normal.stdout, /MCP servers load from the workspace \.agents\/mcp_config\.json/);
+  assert.match(normal.stdout, /--install-mcp is the fallback/);
   assert.equal(fs.existsSync(path.join(home, '.gemini')), false, '$HOME untouched without the flag');
   assert.equal(fs.readdirSync(home).length, 0, 'nothing else written to $HOME');
 });
@@ -773,7 +877,7 @@ test('PORTABILITY.md states the agent layer, the global-only hook and the status
   const { reportText, report } = real();
 
   assert.match(reportText, /## Garantias e não-garantias/);
-  assert.match(reportText, /Restrição por especialista é \*\*declarada, não verificada\*\*/);
+  assert.match(reportText, /Restrição por especialista é \*\*declarada, não verificada no app\*\*/);
   assert.match(reportText, /não carrega identidade de agente/);
   assert.match(reportText, /## a\) Enforcement status vocabulary/);
   for (const status of ENFORCEMENT_STATUSES) {
@@ -782,6 +886,12 @@ test('PORTABILITY.md states the agent layer, the global-only hook and the status
   assert.match(reportText, /`declared-unverified` \| o artefato declara a restrição/);
   assert.doesNotMatch(reportText, /enforced-agent/);
   assert.match(reportText, /## b\) Per-agent capability matrix/);
+  assert.match(reportText, /seletor de agente primário lista \*\*12 nomes\*\*/);
+  assert.match(reportText, /isso é fidelidade à fonte, não ruído/);
+  assert.match(reportText, /não 14: `apollo` e `gaia` são `subagent` na fonte/);
+  assert.match(reportText, /\| Agents with `mainAgent: true` \(primary-agent selector\) \| 12 of 14 \|/);
+  assert.doesNotMatch(reportText, /11 agentes estreitados/i, 'the narrowing degradation entry is gone');
+  assert.doesNotMatch(reportText, /become subagents/i, 'no claim that `all` is narrowed');
   assert.match(reportText, /## c\) The global hook: what it enforces, and what it cannot/);
   assert.match(reportText, /`rm -rf`.*`sudo`.*`doas`/);
   assert.match(reportText, /`decision` at the \*\*root\*\*/);

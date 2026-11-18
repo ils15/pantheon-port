@@ -15,6 +15,7 @@ import { parse } from 'smol-toml';
 import yaml from 'js-yaml';
 import { run } from '../src/cli.mjs';
 import { readCodexGuardAssets } from '../src/emit/codex-assets.mjs';
+import { CODEX_HOOK_MATCHER } from '../src/emit/codex-config.mjs';
 import { buildCodex, instructionId } from '../src/emit/codex.mjs';
 import { validateCodexConfig, validateCodexHooks } from '../src/emit/codex-validate.mjs';
 import { buildIr } from '../src/ir/build.mjs';
@@ -22,6 +23,7 @@ import {
   CODEX_AGENTS_MD,
   CODEX_AGENTS_MD_MAX_BYTES,
   CODEX_AGENT_DIR,
+  CODEX_README_PATH,
   CODEX_SETUP_PATH,
   CODEX_SKILL_DIR,
 } from '../src/vocab/tables.mjs';
@@ -82,11 +84,34 @@ test('one TOML per agent, exactly three fields, no policy key anywhere', () => {
       assert.doesNotMatch(content, new RegExp(`^${key}\\s*=`, 'm'), `${id}: ${key} must not be emitted`);
     }
     const parsed = parseAgent(id);
-    assert.deepEqual(Object.keys(parsed), ['name', 'description', 'developer_instructions'], `${id}: field order`);
+    const expectedKeys = ['name', 'description', 'developer_instructions'];
+    if (parsed.features !== undefined) expectedKeys.push('features');
+    assert.deepEqual(Object.keys(parsed), expectedKeys, `${id}: field order`);
     assert.equal(typeof parsed.name, 'string');
     assert.notEqual(parsed.description, '', `${id}: description is not dropped`);
     assert.ok(parsed.developer_instructions.length > 100, `${id}: body is present`);
   }
+});
+
+test('[features] shell_tool = false is the only capability an agent TOML declares', () => {
+  real();
+  const shellLess = [];
+  for (const { id, ir } of /** @type {import('../src/ir/build.mjs').IrBundle} */ (bundle).agents) {
+    const parsed = parseAgent(id);
+    if (ir.capabilities.execShell === false) {
+      shellLess.push(id);
+      assert.deepEqual(parsed.features, { shell_tool: false }, `${id}: no-shell agent declares the capability`);
+    } else {
+      assert.equal('features' in parsed, false, `${id}: a shell grant emits no [features] table`);
+    }
+    // Nothing else is invented: the four tables the target documents are absent.
+    for (const table of ['apps', 'plugins', 'memories']) {
+      assert.equal(table in parsed, false, `${id}: ${table} must not be emitted`);
+    }
+    assert.equal('request_permissions_tool' in parsed, false, `${id}: request_permissions_tool must not be emitted`);
+    assert.doesNotMatch(artifact(`${CODEX_AGENT_DIR}/${id}.toml`), /^\s*\[(apps|plugins|memories)\]/m, `${id}: no extra table`);
+  }
+  assert.deepEqual(shellLess.sort(), ['apollo', 'athena', 'gaia', 'mnemosyne', 'zeus']);
 });
 
 test('the developer_instructions body is the source body plus the shared rewrite table', () => {
@@ -169,6 +194,32 @@ test('AGENTS.md carries only the shared instructions, measured against 32 KiB', 
   assert.match(reportText, new RegExp(`\\| Headroom \\| ${CODEX_AGENTS_MD_MAX_BYTES - bytes} \\|`));
 });
 
+test('AGENTS.md above 32768 bytes fails the build instead of being truncated', () => {
+  /** @param {number} size */
+  const synthetic = (size) => ({
+    sourceDir: '/synthetic',
+    agents: [],
+    commands: [],
+    skills: [],
+    instructions: [{ file: 'huge.instructions.md', title: 'Huge', description: 'Huge.', body: 'y'.repeat(size) }],
+    mcp: { servers: [], support: [], routing: null },
+  });
+
+  assert.throws(
+    () => buildCodex(synthetic(40000), { guard: readCodexGuardAssets() }),
+    /AGENTS\.md is \d+ bytes, over the 32768-byte project_doc_max_bytes ceiling/,
+    'the message carries the real size and the limit',
+  );
+
+  const fits = buildCodex(synthetic(30000), { guard: readCodexGuardAssets() });
+  assert.ok(fits.files.has(CODEX_AGENTS_MD), 'under the ceiling the file is emitted');
+  assert.equal(fits.report.agentsMd.overLimit, false);
+  assert.ok(
+    !fits.warnings.some((warning) => warning.includes('project_doc_max_bytes')),
+    'the ceiling is a build failure, not a warning',
+  );
+});
+
 test('skills keep the source path and format, references included', () => {
   const { files, report } = real();
   assert.equal(report.skills.length, 25);
@@ -205,12 +256,30 @@ test('hooks.json registers PreToolUse for writes and shell, pointing at the adap
   const content = artifact('.codex/hooks.json');
   const parsed = JSON.parse(content);
 
+  assert.equal(parsed.hooks.PreToolUse[0].matcher, CODEX_HOOK_MATCHER);
+  assert.equal(CODEX_HOOK_MATCHER, '^(Bash|apply_patch|Edit|Write)$');
   assert.match(parsed.hooks.PreToolUse[0].matcher, /Bash/);
   assert.match(parsed.hooks.PreToolUse[0].matcher, /apply_patch/);
   const handler = parsed.hooks.PreToolUse[0].hooks[0];
   assert.equal(handler.type, 'command');
   assert.match(handler.command, /^node "\$\{PANTHEON_BUNDLE_ROOT\}\/\.codex\/hooks\/guard-codex\.mjs"$/);
   assert.deepEqual(validateCodexHooks(content), []);
+});
+
+test('the hook matcher is anchored and the validator refuses the unanchored form', () => {
+  const pattern = new RegExp(CODEX_HOOK_MATCHER);
+  for (const tool of ['Bash', 'apply_patch', 'Edit', 'Write']) {
+    assert.equal(pattern.test(tool), true, `${tool}: covered`);
+  }
+  assert.equal(pattern.test('BashOutput'), false, 'a name that only contains Bash never matches');
+  assert.equal(pattern.test('apply_patch_pro'), false, 'no prefix match');
+  assert.equal(artifact('.codex/hooks.json').includes('BashOutput'), false, 'undocumented tool is never cited');
+
+  const doc = JSON.parse(artifact('.codex/hooks.json'));
+  doc.hooks.PreToolUse[0].matcher = 'Bash|apply_patch|Edit|Write';
+  const problems = validateCodexHooks(JSON.stringify(doc));
+  assert.ok(problems.some((problem) => /must be anchored/.test(problem)), 'unanchored matcher is drift');
+  assert.ok(problems.some((problem) => /must be exactly/.test(problem)), 'and it is not the emitted constant');
 });
 
 test('the hook bundle is the shared matrix plus a normaliser, never a copy of the rules', () => {
@@ -275,6 +344,45 @@ test('codex/setup.sh is POSIX sh and --print resolves both files without side ef
   assert.equal(fs.readFileSync(path.join(out, '.codex/config.toml'), 'utf8'), before.config, '--print rewrites nothing');
   assert.equal(fs.readFileSync(path.join(out, '.codex/hooks.json'), 'utf8'), before.hooks, '--print rewrites nothing');
   assert.ok(!fs.existsSync(path.join(out, 'mcp/venv')), '--print creates no venv');
+});
+
+test('codex/setup.sh ends with the hook-trust instruction', () => {
+  const out = tempDir();
+  assert.equal(run(['--source', sourceDir, '--out', out, '--target', 'codex']).exitCode, 0);
+
+  // A stub venv python makes the setup skip the pip install: this checks the
+  // closing instruction, not PyPI.
+  const venvPython = path.join(out, 'mcp', 'venv', 'bin', 'python3');
+  fs.mkdirSync(path.dirname(venvPython), { recursive: true });
+  fs.writeFileSync(venvPython, '#!/bin/sh\nexit 0\n');
+  fs.chmodSync(venvPython, 0o755);
+
+  const result = spawnSync('sh', [path.join(out, CODEX_SETUP_PATH)], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /hook trust pending/);
+  assert.match(result.stdout, /\/hooks in Codex/);
+  assert.match(result.stdout, /bound to the script hash/);
+  assert.match(result.stdout, /prose-only/);
+});
+
+test('codex/README.md states the setup → /hooks trust → use order and the pending binding', () => {
+  const readme = artifact(CODEX_README_PATH);
+  assert.match(readme, /sh codex\/setup\.sh/);
+  assert.match(readme, /\/hooks/);
+  assert.match(readme, /script hash/);
+  assert.match(readme, /does not run/);
+  assert.match(readme, /prose-only/);
+  assert.match(readme, /--dangerously-bypass-hook-trust/);
+  assert.match(readme, /not recommended/);
+  assert.match(readme, /### Melhoria pendente: binding automático/);
+  assert.match(readme, /turn_id/);
+  assert.match(readme, /LACUNAS L2/);
+  assert.match(readme, /Critério de aceitação/);
+
+  // No MCP servers means no setup.sh, so no install note either.
+  const edge = buildCodex(buildIr(edgeSourceDir), { guard: readCodexGuardAssets() });
+  assert.equal(edge.files.has(CODEX_SETUP_PATH), false);
+  assert.equal(edge.files.has(CODEX_README_PATH), false);
 });
 
 test('--check accepts a resolved config/hooks pair and rejects the field that broke', () => {
@@ -438,11 +546,18 @@ test('PORTABILITY.md records the measured ceiling, the rule statuses and the omi
   const { reportText } = real();
 
   assert.match(reportText, /## a\) What degrades/);
-  assert.match(reportText, /policy is \*\*global\*\*/);
+  assert.match(reportText, /command policy is otherwise \*\*global\*\*/);
   assert.match(reportText, /profiles are now \*\*separate files\*\*/);
   assert.match(reportText, /## b\) `AGENTS\.md` against the 32 KiB ceiling/);
   assert.match(reportText, /## agent-return-format`/);
   assert.match(reportText, /## d\) Guard hook: payload verified, agent identity not/);
+  assert.match(reportText, /Baseline measured: Codex \*\*0\.170\.0\*\*/);
+  assert.match(reportText, /A hook without trust does not run/);
+  assert.match(reportText, /bound to the\s+script hash/);
+  assert.match(reportText, /`allowlist-only`/);
+  assert.match(reportText, /### Melhoria pendente: binding automático/);
+  assert.match(reportText, /turn_id/);
+  assert.match(reportText, /Critério de aceitação/);
   assert.match(reportText, /`instrumented` with `--agent mnemosyne`; `prose-only` without a binding/);
   assert.doesNotMatch(reportText, /enforced-by-hook/, 'the false claim is gone');
   assert.match(reportText, /no `enforced-global` claim at all/);

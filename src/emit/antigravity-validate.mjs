@@ -235,6 +235,14 @@ export function validateAntigravityHooks(text) {
       if (matcher !== ANTIGRAVITY_HOOK_MATCHER) {
         problems.push(`${field}.matcher must be exactly ${JSON.stringify(ANTIGRAVITY_HOOK_MATCHER)}`);
       }
+      // A regex matcher without anchors matches by substring: a future tool whose
+      // name merely contains `run_command` would enter the hook unreviewed. The
+      // anchored form is the only one this bundle emits, so any other is drift.
+      if (!(matcher.startsWith('^') && matcher.endsWith('$'))) {
+        problems.push(
+          `${field}.matcher must be anchored (^…$); an unanchored alternative matches any tool name that contains it`,
+        );
+      }
     }
 
     const handlers = value.hooks;

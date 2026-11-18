@@ -113,3 +113,118 @@ no drift: 129 files match /home/ils15/dev/pantheon-port/dist/antigravity
 #       commandExecutionPolicy, tools[], skills[], mcpServers[] — sem mainAgent/subagent.
 #     src/emit/antigravity-report.mjs:71,100,146,295 afirma frontmatter "nao documentado
 #       publicamente" ← afirmacao a corrigir em F1 (documentado em antigravity.google/docs/subagents).
+
+## [8] F1 — contrato Antigravity (2026-11-18T07:52-03:00)
+# sem segredos, sem conteudo de prompt
+
+# Arquivos alterados em F1:
+#   src/vocab/tables.mjs            (matcher ancorado, conjunto fechado, docs A2/A5/A8)
+#   src/emit/antigravity-agents.mjs (mainAgent/subagent, mcpServers fora, gate de chaves)
+#   src/emit/antigravity.mjs        (grant sem mcpServers, report com flags de papel)
+#   src/emit/antigravity-report.mjs (texto documentado/nao observado, matriz, degradacoes)
+#   src/emit/antigravity-config.mjs (README/setup.sh: workspace e fonte, --install-mcp fallback)
+#   src/emit/antigravity-validate.mjs (rejeita matcher nao ancorado)
+#   tests/antigravity.test.mjs      (33 -> 36 testes)
+#   docs/research/2026-11-18-antigravity-codex.md (novo, F0-A3)
+
+# Frontmatter antes (demeter, recorte):
+#   mcpServers:
+#     - pantheon-memory: {command,args,env}
+#   (sem mainAgent/subagent; o default do host e true/true)
+# Frontmatter depois (demeter, recorte):
+#   commandExecutionPolicy: sandbox
+#   tools: [...]
+#   skills: [skills/incremental-implementation, ...]
+#   mainAgent: false
+#   subagent: true
+# zeus: mainAgent: true / subagent: false
+# grep -r "mcpServers" dist/antigravity/.agents/agents/  -> 0 ocorrencias (14 arquivos)
+# grep -rE "não documentado|undocumented" src/emit/antigravity-*.mjs -> 0 ocorrencias
+
+# Slices (node v26.4.0; `-k` NAO existe, a flag usada foi --test-name-pattern):
+# node --test --test-name-pattern frontmatter      tests/antigravity.test.mjs | exit=0 | 105 ms | 3/3
+# node --test --test-name-pattern matcher          tests/antigravity.test.mjs | exit=0 | 114 ms | 1/1
+# node --test --test-name-pattern frontmatter-keys tests/antigravity.test.mjs | exit=0 | 110 ms | 1/1
+# node --test tests/antigravity.test.mjs && npm run --silent check:antigravity
+#   exit=0 | 1132 ms | tests 36 / pass 36 / fail 0 | no drift: 129 files
+
+## [9] F3 — hardening Codex (2026-11-18T07:52-03:00)
+
+# Arquivos alterados em F3:
+#   src/emit/codex-config.mjs   (CODEX_HOOK_MATCHER ancorado; renderCodexReadme; CODEX_PENDING_BINDING)
+#   src/emit/codex-validate.mjs (rejeita matcher nao ancorado e != constante)
+#   src/emit/codex.mjs          (C-2 falha de build; C-3 [features] shell_tool; emite codex/README.md)
+#   src/emit/codex-report.mjs   (baseline 0.170.0, trust, allowlist-only, secao pendente)
+#   src/emit/mcp-render.mjs     (epilogo do setup.sh com a instrucao de trust)
+#   tests/codex.test.mjs        (20 -> 23 testes)
+#   codex/README.md             (gerado; novo, 1 arquivo no bundle)
+
+# C-1 matcher: gerado ^(Bash|apply_patch|Edit|Write)$   (antes: Bash|apply_patch|Edit|Write)
+# C-2 teto: AGENTS.md real = 8994 B (sob 32768). Bundle sintetico de 40000 B falha:
+#     "AGENTS.md is 40012 bytes, over the 32768-byte project_doc_max_bytes ceiling"
+# C-3 [features] shell_tool=false exatamente em: apollo athena gaia mnemosyne zeus
+#     (os 5 sem execShell). Nenhum apps/plugins/memories/request_permissions_tool.
+# C-4 NAO implementado (D5). Hipotese + LACUNAS L2 + criterio em codex-report.mjs
+#     (CODEX_PENDING_BINDING) e codex/README.md; binding manual segue.
+
+# Slices:
+# node --test --test-name-pattern matcher    tests/codex.test.mjs | exit=0 | 108 ms | 1/1
+# node --test --test-name-pattern 32768      tests/codex.test.mjs | exit=0 |  92 ms | 1/1
+# node --test --test-name-pattern shell_tool tests/codex.test.mjs | exit=0 | 114 ms | 1/1
+# node --test tests/codex.test.mjs && npm run --silent check:codex && node dist/codex/.codex/hooks/guard-codex.mjs --self-test
+#   exit=0 | 787 ms | tests 23 / pass 23 / fail 0 | no drift: 110 files | self-test 21 passed, 0 failed
+
+## [10] verificacao completa (2026-11-18T07:51-03:00)
+# node --test tests/*.test.mjs
+#   exit=0 | wall 1028 ms | tests 169 / pass 169 / fail 0 / skipped 0  (baseline era 161)
+# build dos 5 alvos (node bin/port.mjs --source .sources/pantheon-opencode --target <t>):
+#   claude-code 118 | cline 64 | codex 110 | zcode 116 | antigravity 129
+# --check dos 5:
+#   check            exit=0 | 151 ms | no drift: 118
+#   check:cline      exit=0 | 142 ms | no drift: 64  (aviso de budget nao-fatal, pre-existente)
+#   check:codex      exit=0 | 146 ms | no drift: 110
+#   check:zcode      exit=0 | 150 ms | no drift: 116
+#   check:antigravity exit=0 | 160 ms | no drift: 129
+# 4 self-tests de guard:
+#   pantheon-guard.mjs     58 passed, 0 failed
+#   guard-codex.mjs        21 passed, 0 failed
+#   guard-zcode.mjs        25 passed, 0 failed
+#   guard-antigravity.mjs  28 passed, 0 failed
+
+## [11] re-verificacao final (2026-11-18T07:53:02-03:00)
+# Correcao final: nenhuma mencao a tool inexistente nos artefatos emitidos
+# (PORTABILITY.md, codex/README.md e .codex/hooks.json com 0 ocorrencias).
+# node --test tests/*.test.mjs  -> exit=0 | tests 169 / pass 169 / fail 0
+# npm run check / check:cline / check:codex / check:zcode / check:antigravity -> exit=0 (5/5)
+# guard self-tests -> 58 / 21 / 25 / 28 passed, 0 failed
+
+## [12] reversao de D7: mode `all` preservado (2026-11-18T08:03-03:00)
+# Decisao do usuario: `mode: all` no OpenCode significa primario E subagente; o
+# mapeamento anterior (all -> mainAgent:false/subagent:true) estreitava capacidade.
+# Mapeamento agora, linha a linha com a fonte:
+#   primary  -> mainAgent:true  subagent:false   (zeus)
+#   all      -> mainAgent:true  subagent:true    (11 agentes)
+#   subagent -> mainAgent:false subagent:true    (apollo, gaia)
+#   ausente  -> mainAgent:false subagent:true    (fallback conservador)
+# Fonte do valor: bundle.agents[].sourceMode (cru). A IR normaliza `all` para
+# `subagent` para os alvos baseados em delegacao; a normalizacao apagaria o papel
+# declarado, entao os flags nao leem ir.mode. Nenhum default do host e herdado.
+# Arquivos: src/emit/antigravity-agents.mjs (agentRolesFor + roles no render),
+#   src/emit/antigravity.mjs (sourceMode -> roles), src/emit/antigravity-report.mjs
+#   (matriz, Summary, secao g, tabela de referencias, "Como provar"), tests/antigravity.test.mjs.
+# Removida a entrada de degradacao "11 agentes estreitados a subagente"; registrado
+# que o seletor de agente primario lista 12 nomes (zeus + 11 `all`) por semantica
+# de `all` -- isso e fidelidade a fonte, nao ruido.
+#
+# node --test tests/*.test.mjs  -> exit=0 | wall 1123 ms | tests 169 / pass 169 / fail 0
+# build dos 5 alvos -> exit=0 (claude-code 118 | cline 64 | codex 110 | zcode 116 | antigravity 129)
+# --check dos 5 -> exit=0: 66/60/65/67/68 ms | no drift: 118 / 64 / 110 / 116 / 129
+# 4 self-tests de guard -> exit=0: pantheon-guard 58, guard-codex 21, guard-zcode 25,
+#   guard-antigravity 28 passed, 0 failed
+#
+# Confirmacao nos artefatos emitidos:
+#   dist/antigravity/.agents/agents/zeus.md    mainAgent: true  subagent: false
+#   dist/antigravity/.agents/agents/hermes.md  mainAgent: true  subagent: true
+#   dist/antigravity/.agents/agents/apollo.md  mainAgent: false subagent: true
+#   grep -l '^mainAgent: true$' dist/antigravity/.agents/agents/*.md | wc -l  -> 12
+# Nenhum enforcement foi observado no app: o contrato segue `declared-unverified`.

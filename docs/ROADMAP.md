@@ -83,7 +83,8 @@ fonte que a alimenta (agente, fase, sessão ou apenas total).
 | 1 | Cline | **implementado** (`--target cline`) | mantém granularidade por agente; arquivo markdown com extensão `.md` (o loader só lê `.md`/`.markdown`/`.txt`), sem frontmatter, agente único (sem subagentes), sem tools; workflows em `.clinerules/workflows/`; custo de contexto medido e orçamento de 60k caracteres |
 | 2 | Codex | **implementado** (`--target codex`) | um `.toml` por agente (só `name`/`description`/`developer_instructions` — política não é por agente), `AGENTS.md` só com as instructions compartilhadas (as 5 `zeus-*` vão para `zeus.toml`), skills em `.agents/skills/`, MCP e hooks em `.codex/config.toml`/`hooks.json`, `install/setup.mjs` resolvendo o placeholder, escritor de TOML próprio e guard com normalizador que reusa a matriz |
 | 3 | zcode (Z.AI) | **implementado** (`--target zcode`) | sem artefato por agente que um bundle possa instalar, então as 14 personas viram seções de um `AGENTS.md` único (as 5 `zeus-*` dentro da seção do zeus); skills em `.agents/skills/` (raiz compatível) e **não** também em `.zcode/skills/`; `.zcode/config.json` com `mcp.servers` + `hooks` (JSON gerado como objeto, sem comentários); `.agents/mcp.json` **não** emitido (`.zcode` vence sem merge); `install/setup.mjs` revalida o JSON depois da substituição; guard com normalizador que reusa a matriz, `instrumented` só com binding explícito |
-| 4 | Zed | futuro | rules + context servers (MCP), sem noção de subagente por arquivo; a verificar |
+| 4 | Antigravity | **implementado** (`--target antigravity`) | `AGENTS.md` só com as instruções compartilhadas, 14 custom agents em `.agents/agents/` com `tools[]`/`skills[]` **declarados** — aplicação `declared-unverified` até a prova no app (F2) —, 19 rules em `.agents/rules/` (`model_decision`; as `zeus-*` separadas pelo limite de 24 KB), 25 skills, `.agents/mcp_config.json` e `.agents/hooks.json` com guard global, `install/setup.mjs` resolvendo os dois JSON; só o hook global é `enforced-global`, e pendente de prova de execução |
+| 5 | Zed | futuro | rules + context servers (MCP), sem noção de subagente por arquivo; a verificar |
 
 Consequência arquitetural: o IR atual assumia **um artefato por agente** e nenhuma
 noção de conteúdo que não fosse markdown. Codex não exigiu granularidade nova de
@@ -107,7 +108,7 @@ matriz do guard com payloads sintéticos, e os adaptadores Codex e zcode rodando
 sobre os bundles gerados.
 
 **Lacuna crítica:** nenhum teste prova que um host real carrega o bundle — e o
-enforcement por especialista **não existe em nenhum dos quatro alvos**. O achado,
+enforcement por especialista **não existe em nenhum dos cinco alvos**. O achado,
 com a evidência que o sustenta:
 
 | Alvo | Evidência | Consequência |
@@ -116,11 +117,20 @@ com a evidência que o sustenta:
 | Codex | schema oficial do `PreToolUse` lido: `session_id`, `transcript_path`, `cwd`, `hook_event_name`, `model`, `permission_mode`, `turn_id`, `tool_name`, `tool_use_id`, `tool_input` — nenhum campo de identidade de agente | a ligação é explícita (`PANTHEON_GUARD_AGENT`/`--agent`); sem ela, `prose-only` |
 | Cline | sem hooks | `prose-only` |
 | zcode | schema oficial do `PreToolUse` lido: `tool_name`, `tool_input`, `tool_use_id`, `session_id`, `transcript_path`, `cwd`, `permission_mode`, `hook_event_name` — nenhum campo de identidade (`agent_type` só existe, opcional, em `SessionStart`); além disso o host **ignora** qualquer bloco `hooks` em escopo de projeto | ligação explícita (`PANTHEON_GUARD_AGENT`/`--agent`); sem ela, `prose-only`; e o hook só roda depois de instalar o config em `~/.zcode/cli/config.json` |
+| Antigravity | o `PreToolUse` documentado (`.agents/hooks.json`) recebe `toolCall{name,args}` + campos comuns e **nenhuma identidade de agente**; `tools[]`/`skills[]`/`commandExecutionPolicy` estão documentados em `antigravity.google/docs/subagents`, mas a aplicação no app 2.32.2 **não foi observada** | por especialista: `declared-unverified` (o artefato declara, o host não provou aplicar). Global: o hook é `enforced-global` **só** depois de provar que o host executa `.agents/hooks.json`; sem essa observação, `instrumented` |
 
-Portanto a matriz por especialista é **convenção de prompt** nos quatro alvos e o
-hook emitido é `instrumented`, nunca `enforced`. O único status
-`enforced-global` é a deny list de `.claude/settings.json`: o host a aplica sem
-depender de identidade de agente.
+Portanto a matriz por especialista é **convenção de prompt** nos cinco alvos e o
+hook emitido é `instrumented`, nunca `enforced` — exceto nos dois casos globais
+abaixo. Os status `enforced-global` são exatamente **dois**:
+
+1. a deny list de `.claude/settings.json`, que o host aplica sem depender de
+   identidade de agente;
+2. o hook global de `.agents/hooks.json` do Antigravity, **pendente de prova**
+   (§"Como provar" passo 6): se o host não for observado executando o hook, o
+   status desce para `instrumented`.
+
+`tools[]` e `skills[]` do Antigravity ficam em `declared-unverified`: o artefato
+declara a restrição, a aplicação no app 2.32.2 não foi observada.
 
 **Mitigações consideradas e rejeitadas:**
 

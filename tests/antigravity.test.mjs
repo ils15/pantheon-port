@@ -898,7 +898,7 @@ test('PORTABILITY.md states the agent layer, the global-only hook and the status
   assert.match(reportText, /\| Agents with `mainAgent: true` \(primary-agent selector\) \| 12 of 14 \|/);
   assert.doesNotMatch(reportText, /11 agentes estreitados/i, 'the narrowing degradation entry is gone');
   assert.doesNotMatch(reportText, /become subagents/i, 'no claim that `all` is narrowed');
-  assert.match(reportText, /## c\) The global hook: what it enforces, and what it cannot/);
+  assert.match(reportText, /## c\) The global hook: what it denies, and what it cannot do/);
   assert.match(reportText, /`rm -rf`.*`sudo`.*`doas`/);
   assert.match(reportText, /`decision` at the \*\*root\*\*/);
   assert.match(reportText, /## d\) Skills and MCP/);

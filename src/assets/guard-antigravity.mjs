@@ -17,9 +17,9 @@
  * agent type, no binding to the custom agent whose `tools[]` allowed the call.
  * This guard therefore applies the **global** policy only — destructive shell
  * commands and writes to sensitive or out-of-workspace paths — and never claims a
- * per-specialist rule. Per-specialist restriction on this target is real, but it
- * lives in each agent's `tools[]` allowlist, which the host enforces at the
- * origin; it is not re-derived here.
+ * per-specialist rule. Per-specialist restriction on this target is **declared**,
+ * not observed: it lives in each agent's `tools[]` allowlist, which the host is
+ * documented to apply; unverified until F2.
  *
  * Argument names come from the documented tool signatures: `run_command` carries
  * `CommandLine`, and the three write tools carry `TargetFile`. They are

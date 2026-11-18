@@ -47,7 +47,7 @@ export function renderZcodeReport(report) {
   push('## Garantias e não-garantias');
   push();
   push('1. A política global de tools e caminhos é aplicada pelo host quando o host a suporta.');
-  push('2. O allowlist `tools:` de `agents/<name>.md` é aplicado pelo host, mas só sabe remover uma ferramenta **inteira**: escopo de caminho não é expressável.');
+  push('2. O allowlist `tools:` de `agents/<name>.md` é **declarado**, mas só sabe remover uma ferramenta **inteira**: escopo de caminho não é expressável. A aplicação pelo host **não foi verificada** — status `allowlist-only`, aplicação `declared-unverified`.');
   push('3. Restrição por especialista que dependa de caminho, ou da identidade do agente na chamada de ferramenta, é **convenção de prompt**: nenhum alvo expõe a identidade do agente na chamada de ferramenta, então não há como aplicá-la tecnicamente.');
   push('4. Gates de aprovação humana são processo de trabalho, não permissão de ferramenta — o port não os impõe.');
   push();

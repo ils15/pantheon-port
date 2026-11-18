@@ -19,7 +19,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { renderSetupCmd, renderSetupSh } from '../src/emit/installer-wrap.mjs';
 import { readInstallerAsset } from '../src/emit/installer-assets.mjs';
-import { repoRoot, tempDir } from './helpers.mjs';
+import { repoRoot, envFor, tempDir } from './helpers.mjs';
 
 const PLACEHOLDER = '${PANTHEON_BUNDLE_ROOT}';
 
@@ -32,27 +32,6 @@ const TARGETS = [
   '.codex/hooks.json',
   '.zcode/config.json',
 ];
-
-/**
- * @param {string} out
- * @param {'posix'|'win32'} platform
- * @param {{home?: string, python?: string, zcodeHome?: string}} [extra]
- * @returns {NodeJS.ProcessEnv}
- */
-function envFor(out, platform, extra = {}) {
-  /** @type {NodeJS.ProcessEnv} */
-  const env = { ...process.env };
-  delete env.PANTHEON_PYTHON;
-  delete env.CODEX_HOME;
-  delete env.ZCODE_HOME;
-  env.HOME = extra.home ?? path.join(out, 'home');
-  env.USERPROFILE = extra.home ?? path.join(out, 'home');
-  env.ZCODE_HOME = extra.zcodeHome ?? path.join(out, 'home', '.zcode');
-  env.CODEX_HOME = path.join(out, 'home', '.codex');
-  if (platform === 'win32') env.USERPROFILE = extra.home ?? 'C:\\Users\\tester';
-  if (extra.python !== undefined) env.PANTHEON_PYTHON = extra.python;
-  return env;
-}
 
 /**
  * @param {string} relPath

@@ -249,3 +249,24 @@ adicionada.
 **Verificação.** `node --test tests/*.test.mjs`; build e `--check` dos cinco alvos;
 quatro self-tests de guard; `--print` posix e `--platform win32 --print` a partir de
 `dist/antigravity/install/setup.mjs`. Resultados em `evidence/run-2026-11-18.log`.
+
+## Amendments
+
+### A1 — 2026-11-18 — `.gitignore` passa a versionar `.pantheon/deepwork/**`
+
+**Motivo:** o estado do deepwork (`PLAN.md`, `status.json`) e os logs de evidência
+são o registro de por que cada decisão foi tomada. Com `*.log` ignorado e sem
+exceção de diretório, um clone novo perdia `evidence/run-2026-11-18.log` e o
+`status.json` que ele sustenta — e "nenhuma afirmação maior que a evidência" deixa
+de ser auditável.
+
+**Mudança:** exceções escopadas ao diretório, mantendo a regra global `*.log` para
+todo o resto:
+
+```
+!.pantheon/deepwork/**
+!.pantheon/deepwork/**/*.log
+```
+
+**Efeito:** nenhum artefato de produto muda; `dist/` e `.sources/` continuam
+ignorados. Commit: `df800c1 chore: version deepwork state and evidence logs`.

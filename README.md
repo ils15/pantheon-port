@@ -21,15 +21,17 @@ pantheon-opencode (read-only)     dist/claude-code/         dist/cline/         
 The fifth target is **Antigravity**: `AGENTS.md`, `.agents/rules/agent-*.md`,
 14 custom agents under `.agents/agents/`, the 25 skills under `.agents/skills/`,
 `.agents/mcp_config.json`, `.agents/hooks.json` with a global guard, the
-bootstrap and the report. It is the only target where the per-specialist
-restriction is enforced by the host, through each agent's `tools[]`. Its layout,
+bootstrap and the report. It is the only target whose agent artefact **declares**
+a per-specialist restriction — each agent's `tools[]` and `skills[]`. Whether the
+host applies that declaration is **not verified** until the proof in the app:
+status `declared-unverified`, see `PORTABILITY.md` §"Como provar". Its layout,
 its host limits and the loading model are in
 [Antigravity target](#antigravity-target).
 
 ## O que este port garante
 
 1. A política global de tools e caminhos é aplicada pelo host quando o host a suporta.
-2. O allowlist `tools:` de cada artefato por agente é aplicado pelo host, mas só sabe remover uma ferramenta **inteira**: escopo de caminho não é expressável.
+2. O bundle **declara** um allowlist `tools:` por agente, e ele só sabe expressar a remoção de uma ferramenta **inteira**: escopo de caminho não é expressável. A aplicação dessa declaração pelo host **não foi verificada** em nenhum alvo — status `declared-unverified` até a prova no app.
 3. Restrição por especialista que dependa de caminho, ou da identidade do agente na chamada de ferramenta, é **convenção de prompt**: nenhum alvo expõe a identidade do agente na chamada de ferramenta.
 4. Gates de aprovação humana são processo de trabalho, não permissão de ferramenta — o port não os impõe.
 
@@ -95,14 +97,20 @@ Exit codes: `0` success, `1` drift or port failure, `2` argument error.
 
 ## The structural comparisons: files the installer rewrites
 
-Every bundle ships one installer, `install/setup.mjs`, plus two wrappers:
+Every bundle **with resolvable configuration** — Claude Code, Codex, zcode and
+Antigravity — ships one installer, `install/setup.mjs`, plus two wrappers:
 `setup.sh` (`#!/bin/sh`, `exec node "$(dirname "$0")/install/setup.mjs" "$@"`) and
 `setup.cmd` (`node "%~dp0install\setup.mjs" %*`). It rewrites `.mcp.json`,
 `.agents/mcp_config.json`, `.agents/hooks.json`, `.codex/config.toml`,
-`.codex/hooks.json` and `.zcode/config.json` with the bundle's absolute path. A
-byte comparison would report drift on every run after the first — a check that
-always fails is a check people learn to ignore. `--check` therefore validates
-those files **structurally**.
+`.codex/hooks.json` and `.zcode/config.json` with the bundle's absolute path. **A
+Cline bundle ships no installer:** its rules are plain files with nothing to
+resolve. A byte comparison would report drift on every run after the first — a
+check that always fails is a check people learn to ignore. `--check` therefore
+validates those files **structurally**.
+
+`--platform win32` on a POSIX host is **render-only**: it produces the Windows
+paths (and asserts the Windows home) so the table is testable everywhere, but a
+bundle rendered that way is not executable on that host — install it on Windows.
 
 For `.mcp.json`:
 
@@ -274,7 +282,9 @@ fail-open is why those four rules are `instrumented` — never enforcement: with
 effective binding they are `prose-only`. `PORTABILITY.md` §d grades every agent
 with the closed vocabulary from `src/vocab/tables.mjs` (`enforced-global`,
 `instrumented`, `prose-only`, `allowlist-only`); the emitted `settings.json` deny
-list is the only `enforced-global` claim in the bundle.
+list is the only `enforced-global` claim in *this* bundle. The Antigravity bundle
+makes the other global claim — `.agents/hooks.json`, pending the execution proof
+in its §"Como provar".
 
 ```sh
 node .claude/hooks/pantheon-guard.mjs --self-test   # synthetic matrix, PASS/FAIL per case
@@ -385,6 +395,14 @@ the retired legacy layout: rule and workflow files are markdown (`.md`,
 `.clinerules/workflows/`, and no size limit is documented or enforced. The
 emitter writes `.md` for that reason. `AGENTS.md` and MCP are deliberately not
 emitted — see the generated `PORTABILITY.md`.
+
+**No installer, and the CLI says so.** A Cline bundle ships **no**
+`install/setup.mjs`, `setup.sh` or `setup.cmd`: its rules are plain files with no
+`${PANTHEON_BUNDLE_ROOT}` placeholder and no interpreter to discover, so there is
+nothing for an installer to resolve. `--target cline` prints
+`cline ships no installer: its rules are plain files with nothing to resolve`, and
+`PORTABILITY.md` §e records the absence and the reason. The other four targets do
+ship the installer — see [the structural comparisons](#the-structural-comparisons-files-the-installer-rewrites).
 
 **Context budget.** Rules are auto-loaded, so the emitter measures
 `.clinerules/*.md` (`chars`, `tokens = round(chars / 4)`) and prints a warning
@@ -514,7 +532,7 @@ verified against `antigravity.google/docs/rules`, `/docs/subagents`, `/docs/skil
 | Artefact | Shape | Why |
 |---|---|---|
 | `AGENTS.md` | the 6 shared instruction blocks, nothing else, no frontmatter | the host reads the whole file as markdown and keeps it `always_on`; a persona here would be paid for by every task |
-| `.agents/agents/<id>.md` | 14 custom agents: `name`, `description`, `model: inherit`, `commandExecutionPolicy`, `tools[]`, `skills[]`, `mcpServers`, then the body | this is the only target where a per-specialist restriction is **enforced by the host**: `tools[]` is an allowlist applied before the model runs |
+| `.agents/agents/<id>.md` | 14 custom agents: `name`, `description`, `model: inherit`, `commandExecutionPolicy`, `tools[]`, `skills[]`, `mainAgent`, `subagent`, then the body | the only target whose agent artefact **declares** a per-specialist restriction: `tools[]` is a declared allowlist. Whether the host applies it is **`declared-unverified`** until observed in the app — see §"Como provar" in `PORTABILITY.md`. `mcpServers` is not emitted (D4: no published inner shape) |
 | `.agents/rules/agent-<id>.md` | `trigger: model_decision` + `description` (the agent's source description verbatim), then the body after the rewrite table | progressive disclosure: the body is pulled in only when the description matches the task |
 | `.agents/rules/agent-zeus-<slug>.md` | one flat rule per `zeus-*` instruction, same frontmatter shape, description from the instruction's own frontmatter | Zeus's body (15,103 B) plus the five `zeus-*` bodies (24,162 B) is 39,265 B — past the 24,000-byte per-file limit. Separate rules keep them scoped without cutting a prompt |
 | `.agents/skills/<name>/SKILL.md` (+ `references/`) | the 25 skills byte for byte, one level deep | the documented workspace skill root; `SKILL.md` frontmatter stays `name` + `description` |
@@ -523,15 +541,17 @@ verified against `antigravity.google/docs/rules`, `/docs/subagents`, `/docs/skil
 | `install/setup.mjs` (+ `setup.sh` / `setup.cmd`) | resolves both JSON files, reuses `mcp/venv`, `--print` / `--dry-run`, re-parses the JSON after substitution | a broken rewrite must fail at install, not at load time |
 | `PORTABILITY.md` | the capability matrix, the status vocabulary, per-file bytes and both limits | the sizes and the degradations are reported as a decision, not discovered later |
 
-**`tools[]` is a real restriction; everything else is reported.** Each agent's
+**The artefact declares `tools[]`; the application is `declared-unverified`.**
+Nothing here is claimed to be applied by the host until F2 observes it. Each agent's
 list is derived from its source `permission` map — `fsRead` → `view_file`,
 `list_dir`, `find_by_name`, `grep_search`; `fsWrite` → `write_to_file`,
 `replace_file_content`, `multi_replace_file_content`; `execShell` →
 `run_command`; `netFetch` → `read_url_content`, `search_web`; `delegate` →
 `invoke_subagent`; `question` → `ask_question` only where declared. Nothing
-outside the twenty documented tool names is ever written: the docs warn that an
-unknown name in `tools[]` may **hang** the subagent, so the emitter **fails the
-build** naming the token and the agent. `commandExecutionPolicy` is `off` without
+outside the twenty documented tool names is ever written: an unknown name in
+`tools[]` **may** hang the subagent (unverified — no public page states it), so
+the emitter **fails the build** naming the token and the agent.
+`commandExecutionPolicy` is `off` without
 a shell grant and `sandbox` otherwise; the more permissive `auto`/`eager` values
 are never emitted. The pattern half of a grant (`iris`: `git *`; `mnemosyne`:
 `.pantheon/**`) is not expressible and stays reported, not invented.
@@ -547,21 +567,23 @@ writes under `.git/` or `.ssh/`, dotenv files, and writes that resolve outside
 (`.agents/hooks/pantheon-guard.mjs`), so a destructive tail after `;`, `&&`, a
 pipe or `bash -c` is still judged.
 
-**The two rules-layer limits are enforced, not reported.** A rule file above
-**24,000 bytes** is truncated by the host after `@[label](path)` includes expand,
-and every `always_on` rule shares a **20,000-token** budget past which the
-largest files are demoted to `- <path>: <description>` pointers. The emitter
-therefore **fails the build** when a rule or `AGENTS.md` passes 24,000 bytes,
-naming the file and the size: a silently cut agent prompt is worse than a failed
-build. In this bundle the tightest file is `agent-zeus.md` at 15,244 B (8,756 B of
-headroom) and `AGENTS.md` is 8,994 B ≈ 2,240 estimated tokens of the aggregate
-budget.
+**The two rules-layer limits are documented, and turned into build failures.** A
+rule file above **24,000 bytes** is documented as truncated by the host after
+`@[label](path)` includes expand, and every `always_on` rule shares a
+**20,000-token** budget past which the largest files are documented to be demoted
+to `- <path>: <description>` pointers. Neither was observed in the app. The
+emitter therefore **fails the build** when a rule or `AGENTS.md` passes 24,000
+bytes, naming the file and the size: a silently cut agent prompt is worse than a
+failed build. In this bundle the tightest file is `agent-zeus.md` at 15,244 B
+(8,756 B of headroom) and `AGENTS.md` is 8,994 B ≈ 2,240 estimated tokens of the
+aggregate budget.
 
-**Silent discards are turned into build failures.** A rule with missing
-frontmatter or a `trigger` outside `always_on | model_decision | glob | manual`
-(camelCase `alwaysOn` included) is dropped by the host without a message, so the
-emitter validates the trigger against the exact vocabulary and refuses an empty
-`description` under `model_decision`. The description is written through the
+**Invalid rules are turned into build failures.** A rule with missing frontmatter
+or a `trigger` outside `always_on | model_decision | glob | manual` (camelCase
+`alwaysOn` included) does not take effect on this host. The rules page documents
+the accepted values but **not** whether the drop is logged, so the emitter does
+not rely on a warning: it validates the trigger against the exact vocabulary and
+refuses an empty `description` under `model_decision`. The description is written through the
 shared frontmatter serialiser, so a line break is escaped rather than breaking
 the YAML block.
 
@@ -571,10 +593,11 @@ manifest exists to register nested directories or external trees, and a second
 source of truth for a flat scan is how two lists drift.
 
 **Not emitted, deliberately.** `GEMINI.md` (duplicate always-on layer), `globs`
-(required only for `trigger: glob`), a plugin manifest, and the invented agent
-keys `mainAgent` / `subagent` / `inheritMcp` / `plugins` (the IR carries none, and
-the host defaults already match the source pack). `PORTABILITY.md` §g–h carries
-each reason.
+(required only for `trigger: glob`), a plugin manifest, `mcpServers` in agent
+frontmatter (D4: the inner shape is unpublished) and the invented agent keys
+`inheritMcp` / `plugins` (the IR carries none). `mainAgent` / `subagent` **are**
+emitted, derived from the source `mode`; their application is as unverified as
+`tools[]`. `PORTABILITY.md` §g–h carries each reason.
 
 ## Tests
 

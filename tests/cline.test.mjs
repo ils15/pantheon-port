@@ -218,6 +218,31 @@ test('the CLI writes the Cline tree, is idempotent and --check follows it', () =
   assert.equal(after.exitCode, 0);
 });
 
+test('the Cline bundle ships no installer, because there is nothing to resolve', () => {
+  const { files } = real();
+
+  for (const relPath of ['install/setup.mjs', 'setup.sh', 'setup.cmd']) {
+    assert.ok(!files.has(relPath), `${relPath}: must not exist in a Cline bundle`);
+  }
+  const installEntries = [...files.keys()].filter((relPath) => relPath.startsWith('install/'));
+  assert.deepEqual(installEntries, [], 'no install/ tree at all');
+  assert.match(real().reportText, /plain files with nothing to resolve/);
+});
+
+test('the CLI states that Cline ships no installer', () => {
+  requireRealSource();
+  const out = tempDir();
+
+  const result = run(['--source', sourceDir, '--out', out, '--target', 'cline']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.match(result.stdout, /^cline ships no installer: its rules are plain files with nothing to resolve$/m);
+  assert.ok(!fs.existsSync(path.join(out, 'install')), 'no installer directory was written');
+
+  const checked = run(['--source', sourceDir, '--out', out, '--target', 'cline', '--check']);
+  assert.equal(checked.exitCode, 0, checked.stderr);
+  assert.match(checked.stdout, /cline ships no installer/, '--check says it too');
+});
+
 test('the Cline bundle carries no secret and no credential-shaped value', () => {
   const { files } = real();
   const secret = /(sk-[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|BEGIN [A-Z ]*PRIVATE KEY)/;

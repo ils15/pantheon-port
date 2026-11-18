@@ -58,6 +58,32 @@ export function tempDir(prefix = 'pantheon-port-') {
 }
 
 /**
+ * Environment for spawning the emitted installer: every home-shaped variable
+ * points inside the temp tree, so the real user home is neither read nor
+ * written. The `platform` argument only decides which home variable the
+ * installer is expected to consult.
+ *
+ * @param {string} out bundle root inside the temp tree
+ * @param {'posix'|'win32'} platform
+ * @param {{home?: string, python?: string, zcodeHome?: string}} [extra]
+ * @returns {NodeJS.ProcessEnv}
+ */
+export function envFor(out, platform, extra = {}) {
+  /** @type {NodeJS.ProcessEnv} */
+  const env = { ...process.env };
+  delete env.PANTHEON_PYTHON;
+  delete env.CODEX_HOME;
+  delete env.ZCODE_HOME;
+  env.HOME = extra.home ?? path.join(out, 'home');
+  env.USERPROFILE = extra.home ?? path.join(out, 'home');
+  env.ZCODE_HOME = extra.zcodeHome ?? path.join(out, 'home', '.zcode');
+  env.CODEX_HOME = path.join(out, 'home', '.codex');
+  if (platform === 'win32') env.USERPROFILE = extra.home ?? 'C:\\Users\\tester';
+  if (extra.python !== undefined) env.PANTHEON_PYTHON = extra.python;
+  return env;
+}
+
+/**
  * Walk the relative-import graph of an emitter entry point and fail when any
  * reachable module imports from `src/parse/` or touches the filesystem.
  *

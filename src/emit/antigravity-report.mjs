@@ -72,7 +72,7 @@ export function renderAntigravityReport(report) {
 
   push('## Garantias e não-garantias');
   push();
-  push('1. A política global de tools e caminhos é aplicada pelo host com o hook `PreToolUse` emitido em `.agents/hooks.json`; `decision: deny` em stdout é contrato documentado.');
+  push('1. A política global de tools e caminhos é **declarada** pelo hook `PreToolUse` emitido em `.agents/hooks.json`; `decision: deny` em stdout é contrato documentado, mas a execução do hook pelo host **não foi observada** — ver passo 6 de “Como provar”.');
   push('2. Restrição por especialista é **declarada, não verificada no app**: cada `.agents/agents/<name>.md` declara `tools[]`, `commandExecutionPolicy`, `mainAgent` e `subagent`; o contrato está documentado em `antigravity.google/docs/subagents`, mas a aplicação no app 2.32.2 **não foi observada** até a fase F2. Status: `declared-unverified` — ver “Como provar”.');
   push('3. O hook cobre **apenas** a política global: o payload de `PreToolUse` não carrega identidade de agente, então nenhuma regra por especialista é derivada dele.');
   push('4. Gates de aprovação humana são processo de trabalho, não permissão de ferramenta — o port não os impõe.');
@@ -106,7 +106,7 @@ export function renderAntigravityReport(report) {
     '| `declared-unverified` | o artefato declara a restrição e o contrato está documentado em `antigravity.google/docs/subagents`, mas a aplicação no app 2.32.2 **não foi observada** até F2 — aplicação não verificada | every `.agents/agents/<name>.md`: `tools[]`, `commandExecutionPolicy`, `mainAgent` e `subagent` são declarados por agente; se o host os aplica não está provado |',
   );
   push(
-    '| `enforced-global` | the host applies the rule without knowing which agent made the call | `.agents/hooks.json` + `.agents/hooks/guard-antigravity.mjs`: `rm -rf`, `sudo`/`doas`, `git push --force`, protected write paths and writes outside `workspacePaths` |',
+    '| `enforced-global` | the host applies the rule without knowing which agent made the call | `.agents/hooks.json` + `.agents/hooks/guard-antigravity.mjs`: `rm -rf`, `sudo`/`doas`, `git push --force`, protected write paths and writes outside `workspacePaths` — **claim pending proof**: only after step 6 of “Como provar” observes the host running the hook; until then the status is `instrumented` |',
   );
   push(
     '| `instrumented` | a hook would need an agent binding the host does not send | **not used here.** The `PreToolUse` payload has no agent field, so this port does not pretend to bind one |',
@@ -175,7 +175,7 @@ export function renderAntigravityReport(report) {
     push();
   }
 
-  push('## c) The global hook: what it enforces, and what it cannot');
+  push('## c) The global hook: what it denies, and what it cannot do');
   push();
   push(`\`${report.mcp.hooksPath}\` registers one hook named \`pantheon-guard\` for`);
   push(`\`PreToolUse\` with the matcher \`${report.mcp.matcher}\`. The handler runs`);
@@ -249,12 +249,13 @@ export function renderAntigravityReport(report) {
 
   push('## e) Size, measured against the two host limits');
   push();
-  push('The host enforces two limits for the rules layer, both documented at');
+  push('The host **documents** two limits for the rules layer, both at');
   push('`antigravity.google/docs/rules`: a **24,000-byte per-file** ceiling (a file');
   push('above it is truncated, after `@[label](path)` includes are expanded), and a');
   push('**20,000-token aggregate** budget shared by the global and `always_on` rules,');
   push('past which the largest files are demoted to `- <path>: <description>` pointers');
-  push('automatically.');
+  push('automatically. Neither limit was observed in the app; the emitter turns both');
+  push('into build failures rather than trusting the truncation.');
   push();
   push('Method: bytes are `Buffer.byteLength(text, \'utf8\')` of the emitted file —');
   push('the same unit the host limit is stated in. Tokens are');
@@ -485,12 +486,18 @@ export function renderAntigravityReport(report) {
   push('   14 continuarem selecionáveis, `mainAgent`/`subagent` não estão sendo');
   push('   aplicados: registre a observação, não ajuste o relatório para combinar com');
   push('   ela.');
+  push('6. **Prove que `.agents/hooks.json` é executado.** Com o bundle instalado,');
+  push('   dispare uma chamada que a política global nega — por exemplo um');
+  push('   `run_command` com `rm -rf` sobre um diretório descartável — e observe a');
+  push('   saída `deny` do hook (o comando não roda). Sem essa observação,');
+  push('   `enforced-global` **não** está provado: o status desce para `instrumented`,');
+  push('   porque o arquivo está emitido e a execução pelo host é só documentada.');
   push();
   push('Se os 14 agentes não aparecerem no painel, ou se a invocação por nome falhar,');
   push('o contrato de frontmatter estava errado: este relatório precisa ser corrigido');
   push('antes de qualquer afirmação de restrição. Até essa prova ser registrada,');
-  push('`tools[]` e `skills[]` permanecem `declared-unverified`, e o hook global');
-  push('continua `enforced-global`.');
+  push('`tools[]` e `skills[]` permanecem `declared-unverified`. O hook global é');
+  push('`enforced-global` **somente depois** do passo 6; até lá, `instrumented`.');
   push();
 
   push('## Quality gate');

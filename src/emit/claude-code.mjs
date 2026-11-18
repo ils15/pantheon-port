@@ -213,8 +213,9 @@ export function buildClaudeCode(sourceDir, options = {}) {
     }
   }
 
-  // One installer for every bundle: it resolves `.mcp.json`, builds the venv and
-  // is the same file on both platforms.
+  // One installer for every bundle with resolvable configuration: it resolves
+  // `.mcp.json`, builds the venv and is the same file on both platforms. Cline
+  // is the exception — its rules are plain files with nothing to resolve.
   for (const [relPath, content] of installerFiles(options.installer)) {
     files.set(relPath, content);
   }

@@ -216,6 +216,11 @@ export function renderClineReport(report) {
 
   push('## e) Not emitted, and why');
   push();
+  push('- **`install/setup.mjs`, `setup.sh`, `setup.cmd`.** This bundle ships no');
+  push('  installer: its rules are plain files with nothing to resolve — no');
+  push('  `${PANTHEON_BUNDLE_ROOT}` placeholder, no MCP server, no interpreter to');
+  push('  discover. `--target cline` says so on stdout instead of leaving the absence');
+  push('  to be discovered. The other four targets do ship it.');
   push('- **MCP servers.** No server ships with this target and no allowlist exists');
   push('  to scope them; `.mcp.json` is a Claude Code artefact.');
   push('- **`settings.json` and the guard hook.** Cline has no equivalent hook');

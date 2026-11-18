@@ -298,3 +298,36 @@ setup: user home C:/Users/example
 #   -> UNCHANGED
 #
 # Nenhuma afirmacao de enforcement foi alterada nesta fase: F5 e instalacao.
+
+# ============================================================================
+# F4 rodada 2 — 2026-11-18T08:17-03:00 | hermes
+# Escopo: alinhar toda afirmação à evidência. Regra: tools[]/skills[] do
+# Antigravity são declared-unverified; enforced-global só para a deny list de
+# .claude/settings.json e para .agents/hooks.json (este pendente de prova).
+# ============================================================================
+#
+# -- testes (Cline ganhou 2 casos: ausência de instalador + aviso no CLI):
+# node --test tests/*.test.mjs
+#   tests 182 / pass 182 / fail 0 / duration_ms 1013.2   (baseline era 161)
+#
+# -- build dos 5 (npm run port / port:cline / port:codex / port:zcode / port:antigravity):
+#   claude-code 120, cline 64, codex 112, zcode 118, antigravity 131 arquivos
+#   cline: "cline ships no installer: its rules are plain files with nothing to resolve"
+#   dist/cline contém apenas PORTABILITY.md + skills/ (+ .clinerules oculto); sem install/
+#
+# -- --check dos 5: no drift 120 / 64 / 112 / 118 / 131 (todos exit=0)
+#
+# -- 4 self-tests de guard: 58 / 21 / 25 / 28 passed, 0 failed
+#
+# -- grep de confirmação de afirmação indevida:
+# grep -rn "enforced by the host\|every bundle ships one installer" README.md src/ dist/
+#   exit=1 (zero ocorrências)
+#
+# -- mcpServers por agente (D4): grep -c mcpServers dist/antigravity/.agents/agents/*.md
+#   total 0 em 14 arquivos
+#
+# -- --platform win32 em host POSIX: doc agora diz render-only (README, seção do instalador)
+#
+# -- .gitignore: exceção para .pantheon/deepwork/** registrada em PLAN.md ## Amendments A1
+#
+# Nenhuma observação de host foi feita nesta rodada: F2 continua pending.

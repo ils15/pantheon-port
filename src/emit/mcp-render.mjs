@@ -8,7 +8,9 @@
  * Anything that reads the source tree stays in `./mcp.mjs`.
  *
  * The bootstrap those files used to carry lives in one place now:
- * `src/assets/installer.mjs`, emitted as `install/setup.mjs` by every bundle.
+ * `src/assets/installer.mjs`, emitted as `install/setup.mjs` by every bundle that
+ * has resolvable configuration (Claude Code, Codex, zcode, Antigravity). Cline
+ * ships no installer: its rules are plain files with nothing to resolve.
  *
  * @module emit/mcp-render
  */

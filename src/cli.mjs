@@ -326,6 +326,12 @@ export function run(argv) {
 
   const { files, report, reportText } = built;
   const warningText = built.warnings && built.warnings.length > 0 ? `${built.warnings.join('\n')}\n` : '';
+  // Cline has no placeholder and no interpreter to discover, so it ships no
+  // installer. Say it out loud instead of leaving its absence to be discovered.
+  const noticeText =
+    options.target === 'cline'
+      ? 'cline ships no installer: its rules are plain files with nothing to resolve\n'
+      : '';
   const reportBlock = options.report ? reportText : '';
 
   if (options.check) {
@@ -334,18 +340,18 @@ export function run(argv) {
     if (problems.length > 0) {
       return {
         exitCode: 1,
-        stdout: `${reportBlock}${warningText}`,
+        stdout: `${reportBlock}${warningText}${noticeText}`,
         stderr: `drift detected (${problems.length}):\n${problems.map((p) => `  ${p}`).join('\n')}\n`,
       };
     }
     return {
       exitCode: 0,
-      stdout: `${reportBlock}${warningText}no drift: ${files.size} files match ${out}\n`,
+      stdout: `${reportBlock}${warningText}${noticeText}no drift: ${files.size} files match ${out}\n`,
       stderr: '',
     };
   }
 
   writeTree(out, files);
   const summary = `wrote ${files.size} files to ${out} (${summarise(options.target, report)})\n`;
-  return { exitCode: 0, stdout: `${reportBlock}${warningText}${summary}`, stderr: '' };
+  return { exitCode: 0, stdout: `${reportBlock}${warningText}${noticeText}${summary}`, stderr: '' };
 }

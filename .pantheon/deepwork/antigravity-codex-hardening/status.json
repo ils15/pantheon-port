@@ -1,18 +1,20 @@
 {
   "slug": "antigravity-codex-hardening",
-  "updated_at": "2026-11-18T08:09:11-03:00",
+  "updated_at": "2026-11-18T08:17:00-03:00",
   "writer": "hermes",
-  "heartbeat_at": "2026-11-18T08:09:11-03:00",
+  "heartbeat_at": "2026-11-18T08:17:00-03:00",
   "phase": {
-    "id": "F5",
-    "title": "Instalador multiplataforma",
-    "status": "done"
+    "id": "F4",
+    "title": "Gate",
+    "status": "in_progress",
+    "owner": "themis",
+    "note": "rodada 1: FAIL (9 bloqueios); rodada 2 em correção por hermes"
   },
   "task": {
-    "id": "F5-T4",
-    "title": "installer.mjs + wrappers + testes + estado",
+    "id": "F4-T2",
+    "title": "Rodada 2: alinhar afirmações à evidência nos 9 bloqueios",
     "owner": "hermes",
-    "status": "done"
+    "status": "in_progress"
   },
   "phases": [
     {
@@ -43,8 +45,12 @@
     {
       "id": "F4",
       "title": "Gate",
-      "status": "pending",
-      "owner": "themis"
+      "status": "in_progress",
+      "owner": "themis",
+      "note": "rodada 1 FAIL (9 bloqueios, 4 ressalvas); rodada 2 in_progress",
+      "round": 2,
+      "previous_result": "fail",
+      "previous_round_at": "2026-11-18T08:09:11-03:00"
     },
     {
       "id": "F5",
@@ -254,6 +260,156 @@
       "duration_ms": null,
       "output_digest": null,
       "notes": "Mtimes identicos antes e depois: 1794989018 / 1788004635 / 1794994625 / 1792841906. O home real nao foi lido nem escrito durante os testes."
+    },
+    {
+      "id": "F4-R2-B1",
+      "kind": "fix",
+      "command": "grep -n \"declared-unverified\" README.md",
+      "status": "pass",
+      "ran_at": "2026-11-18T08:17:00-03:00",
+      "duration_ms": null,
+      "output_digest": null,
+      "notes": "README.md:23-29 — Antigravity declara tools[]/skills[]; aplicação não verificada até a prova no app; remete a PORTABILITY.md §Como provar e a declared-unverified"
+    },
+    {
+      "id": "F4-R2-B2",
+      "kind": "fix",
+      "command": "grep -n \"mcpServers\" dist/antigravity/.agents/agents/*.md || true",
+      "status": "pass",
+      "ran_at": "2026-11-18T08:17:00-03:00",
+      "duration_ms": null,
+      "output_digest": null,
+      "notes": "README.md:535 — linha da tabela com declared-unverified e sem mcpServers"
+    },
+    {
+      "id": "F4-R2-B3",
+      "kind": "fix",
+      "command": "grep -n \"The artefact declares\" README.md",
+      "status": "pass",
+      "ran_at": "2026-11-18T08:17:00-03:00",
+      "duration_ms": null,
+      "output_digest": null,
+      "notes": "README.md:544 — tools[] declarado, aplicação declared-unverified"
+    },
+    {
+      "id": "F4-R2-B4",
+      "kind": "fix",
+      "command": "grep -c mcpServers dist/antigravity/.agents/agents/*.md",
+      "status": "pass",
+      "ran_at": "2026-11-18T08:17:00-03:00",
+      "duration_ms": null,
+      "output_digest": null,
+      "notes": "mcpServers removido da lista de chaves; grep -c mcpServers nos 14 agentes emitidos = 0"
+    },
+    {
+      "id": "F4-R2-B5",
+      "kind": "fix",
+      "command": "grep -n \"unverified until F2\" src/assets/guard-antigravity.mjs dist/antigravity/.agents/hooks/guard-antigravity.mjs",
+      "status": "pass",
+      "ran_at": "2026-11-18T08:17:00-03:00",
+      "duration_ms": null,
+      "output_digest": null,
+      "notes": "guard-antigravity.mjs:22-24 — \"documented to apply; unverified until F2\"; arquivo emitido no bundle"
+    },
+    {
+      "id": "F4-R2-B6",
+      "kind": "fix",
+      "command": "grep -rn \"every bundle ships one installer\" README.md src/ dist/",
+      "status": "pass",
+      "ran_at": "2026-11-18T08:17:00-03:00",
+      "duration_ms": null,
+      "output_digest": null,
+      "notes": "\"every bundle ships one installer\" corrigido em README:98, src/emit/report.mjs:247, src/emit/mcp-render.mjs:12 e src/emit/claude-code.mjs:216; Cline sem instalador"
+    },
+    {
+      "id": "F4-R2-B7",
+      "kind": "fix",
+      "command": "node --test tests/cline.test.mjs",
+      "status": "pass",
+      "ran_at": "2026-11-18T08:17:00-03:00",
+      "duration_ms": null,
+      "output_digest": null,
+      "notes": "Cline sem instalador: aviso no CLI, §e do relatório (src e dist) e dois testes em tests/cline.test.mjs"
+    },
+    {
+      "id": "F4-R2-B8a",
+      "kind": "fix",
+      "command": "grep -n \"api.github.com/repos/openai/codex/releases/latest\" docs/research/2026-11-18-antigravity-codex.md",
+      "status": "pass",
+      "ran_at": "2026-11-18T08:17:00-03:00",
+      "duration_ms": null,
+      "output_digest": null,
+      "notes": "C1 com URL https://api.github.com/repos/openai/codex/releases/latest (tag rust-v0.170.0)"
+    },
+    {
+      "id": "F4-R2-B8b",
+      "kind": "fix",
+      "command": "grep -n \"A-hooks\" docs/research/2026-11-18-antigravity-codex.md",
+      "status": "pass",
+      "ran_at": "2026-11-18T08:17:00-03:00",
+      "duration_ms": null,
+      "output_digest": null,
+      "notes": "linha A-hooks adicionada: .agents/hooks.json, matcher regex, PreToolUse sem identidade, JSON plano com decision, deny bloqueia"
+    },
+    {
+      "id": "F4-R2-B8c",
+      "kind": "fix",
+      "command": "grep -n \"Prove que\" dist/antigravity/PORTABILITY.md",
+      "status": "pass",
+      "ran_at": "2026-11-18T08:17:00-03:00",
+      "duration_ms": null,
+      "output_digest": null,
+      "notes": "passo 6 em PORTABILITY.md §Como provar: provar execução de .agents/hooks.json; sem observação, status desce para instrumented"
+    },
+    {
+      "id": "F4-R2-B9",
+      "kind": "fix",
+      "command": "grep -n \"cinco alvos\\|Antigravity\" docs/ROADMAP.md",
+      "status": "pass",
+      "ran_at": "2026-11-18T08:17:00-03:00",
+      "duration_ms": null,
+      "output_digest": null,
+      "notes": "ROADMAP: cinco alvos, dois enforced-global (um pendente de prova), tools[] declared-unverified, Antigravity nas tabelas de §3 e §4"
+    },
+    {
+      "id": "F4-R2-R1",
+      "kind": "fix",
+      "command": "grep -n \"allowlist-only\" dist/zcode/PORTABILITY.md",
+      "status": "pass",
+      "ran_at": "2026-11-18T08:17:00-03:00",
+      "duration_ms": null,
+      "output_digest": null,
+      "notes": "zcode-report.mjs:50 — allowlist-only, aplicação declared-unverified, alinhado ao Codex"
+    },
+    {
+      "id": "F4-R2-R2",
+      "kind": "fix",
+      "command": "node --test tests/mcp.test.mjs",
+      "status": "pass",
+      "ran_at": "2026-11-18T08:17:00-03:00",
+      "duration_ms": null,
+      "output_digest": null,
+      "notes": "tests/mcp.test.mjs usa envFor de tests/helpers.mjs (HOME/USERPROFILE/ZCODE_HOME/CODEX_HOME dentro de mkdtemp)"
+    },
+    {
+      "id": "F4-R2-R3",
+      "kind": "fix",
+      "command": "grep -n \"render-only\" README.md",
+      "status": "pass",
+      "ran_at": "2026-11-18T08:17:00-03:00",
+      "duration_ms": null,
+      "output_digest": null,
+      "notes": "doc do instalador: --platform win32 em host POSIX é render-only"
+    },
+    {
+      "id": "F4-R2-R4",
+      "kind": "fix",
+      "command": "grep -n \"## Amendments\" .pantheon/deepwork/antigravity-codex-hardening/PLAN.md",
+      "status": "pass",
+      "ran_at": "2026-11-18T08:17:00-03:00",
+      "duration_ms": null,
+      "output_digest": null,
+      "notes": "PLAN.md ## Amendments A1: exceção .gitignore para .pantheon/deepwork/** com data e motivo"
     }
   ],
   "evidence": [
@@ -287,6 +443,17 @@
       "source_urls": [],
       "retrieved_at": "2026-11-18",
       "authority": "empirical"
+    },
+    {
+      "id": "E-F4-R2",
+      "kind": "file",
+      "path": "evidence/run-2026-11-18.log",
+      "source_urls": [
+        "https://api.github.com/repos/openai/codex/releases/latest",
+        "https://antigravity.google/docs/hooks"
+      ],
+      "retrieved_at": "2026-11-18",
+      "authority": "empirical + official-primary"
     }
   ],
   "blockers": [],

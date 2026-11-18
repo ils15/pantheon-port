@@ -244,8 +244,10 @@ export function renderReport(report) {
   push('  installed. `mcp_resources.py` reads only `name` and `description` through');
   push('  `yaml.safe_load`, which the generated frontmatter satisfies.');
   push('- `mcp-home/routing.yml` — copied from `src/routing.yml` of the source.');
-  push('- `install/setup.mjs` — one installer for every bundle, plus the `setup.sh`');
+  push('- `install/setup.mjs` — one installer for each bundle with resolvable');
+  push('  configuration (Claude Code, Codex, zcode, Antigravity), plus the `setup.sh`');
   push('  and `setup.cmd` wrappers that start it. Node 20+ is required to install.');
+  push('  Cline ships no installer: its rules are plain files with nothing to resolve.');
   push();
   push('The launcher does not inject `PANTHEON_HOME` or `PANTHEON_PROJECT`, so');
   push('`.mcp.json` sets both explicitly. The file is written as a template: every');

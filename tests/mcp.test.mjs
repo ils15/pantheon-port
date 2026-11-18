@@ -18,7 +18,7 @@ import {
   MCP_SERVERS,
   MCP_SUPPORT_FILES,
 } from '../src/vocab/tables.mjs';
-import { requireRealSource, sourceDir, tempDir } from './helpers.mjs';
+import { envFor, requireRealSource, sourceDir, tempDir } from './helpers.mjs';
 
 /** @type {ReturnType<typeof buildClaudeCode> | null} */
 let built = null;
@@ -199,10 +199,11 @@ test('the mirrored catalogue parses the way mcp_resources.py reads it', () => {
 test('setup.sh forwards to the installer and --print resolves the bundle root without side effects', () => {
   const out = writtenTree();
   const wrapper = path.join(out, 'setup.sh');
+  const env = envFor(out, 'posix');
   assert.equal(spawnSync('sh', ['-n', wrapper], { encoding: 'utf8' }).status, 0, 'wrapper is POSIX sh');
 
   const before = fs.readFileSync(path.join(out, '.mcp.json'), 'utf8');
-  const printed = spawnSync('sh', [wrapper, '--print'], { encoding: 'utf8' });
+  const printed = spawnSync('sh', [wrapper, '--print'], { encoding: 'utf8', env });
   assert.equal(printed.status, 0, printed.stderr);
 
   const resolved = JSON.parse(printed.stdout);
@@ -221,7 +222,7 @@ test('setup.sh forwards to the installer and --print resolves the bundle root wi
 test('--print runs no interpreter, and a bundle with servers fails loudly without Python', () => {
   const out = writtenTree();
   const installer = path.join(out, 'install', 'setup.mjs');
-  const env = { ...process.env, PATH: '/nonexistent', PANTHEON_PYTHON: '' };
+  const env = { ...envFor(out, 'posix'), PATH: '/nonexistent', PANTHEON_PYTHON: '' };
 
   const printed = spawnSync(process.execPath, [installer, '--print'], { encoding: 'utf8', env });
   assert.equal(printed.status, 0, printed.stderr ?? '');

@@ -45,7 +45,7 @@ const MIN_PYTHON = [3, 11];
 const MIN_PYTHON_TEXT = MIN_PYTHON.join('.');
 
 const USAGE = [
-  'usage: node install/setup.mjs [--platform auto|posix|win32] [--print] [--dry-run] [--install-mcp] [--install-agents]',
+  'usage: node install/setup.mjs [--platform auto|posix|win32] [--print] [--dry-run] [--install-mcp] [--install-agents] [--install-claude-user]',
   '',
   '  (no flag)         resolve ${PANTHEON_BUNDLE_ROOT} in every generated config, then',
   '                    create mcp/venv with Python 3.11+ and install mcp/requirements.txt',
@@ -55,6 +55,10 @@ const USAGE = [
   '                    keeping unrelated entries and writing a .bak first',
   '  --install-agents  also copy agent definitions the host reads from user scope,',
   '                    keeping a <name>.bak copy of every file it overwrites',
+  '  --install-claude-user  Claude Code bundle: copy agents (guard hooks re-pointed),',
+  '                    the guard, skills and commands into ~/.claude, import the',
+  '                    shared instructions from ~/.claude/CLAUDE.md, and register the',
+  '                    MCP servers at user scope with `claude mcp add-json`',
   '  --platform <p>    override platform detection: auto (default), posix or win32',
   '',
   'On Windows run setup.cmd; on POSIX run ./setup.sh. Both call this file with node.',
@@ -67,6 +71,7 @@ const USAGE = [
  * @property {boolean} dryRun
  * @property {boolean} installMcp
  * @property {boolean} installAgents
+ * @property {boolean} installClaudeUser
  * @property {boolean} help
  */
 
@@ -108,6 +113,7 @@ function parseArgs(argv) {
     dryRun: false,
     installMcp: false,
     installAgents: false,
+    installClaudeUser: false,
     help: false,
   };
   for (let index = 0; index < argv.length; index += 1) {
@@ -116,6 +122,7 @@ function parseArgs(argv) {
     else if (arg === '--dry-run') options.dryRun = true;
     else if (arg === '--install-mcp') options.installMcp = true;
     else if (arg === '--install-agents') options.installAgents = true;
+    else if (arg === '--install-claude-user') options.installClaudeUser = true;
     else if (arg === '-h' || arg === '--help') options.help = true;
     else if (arg === '--platform') {
       const value = argv[index + 1];
@@ -196,7 +203,7 @@ function globalTargets(platform) {
     home,
     antigravityMcp: join(home, '.gemini/config/mcp_config.json'),
     codexHome: normalize(process.env.CODEX_HOME || join(home, '.codex')),
-    claudeHome: join(home, '.claude'),
+    claudeHome: normalize(process.env.CLAUDE_CONFIG_DIR || join(home, '.claude')),
     zcodeHome: normalize(process.env.ZCODE_HOME || join(home, '.zcode')),
   };
 }
@@ -519,6 +526,169 @@ function installAgents({ root, platform, zcodeHome, dryRun }) {
   if (platform === 'win32') log('setup: restart the host after installing definitions into its user directory');
 }
 
+/** Command the bundle's agent hooks run inside a project; a user install re-points it. */
+const PROJECT_GUARD_COMMAND = 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/pantheon-guard.mjs"';
+/** Markers around the import this installer owns inside the user CLAUDE.md. */
+const IMPORT_BEGIN = '<!-- pantheon-port:begin -->';
+const IMPORT_END = '<!-- pantheon-port:end -->';
+
+/**
+ * Every file under `dir`, as forward-slash paths relative to it.
+ *
+ * @param {string} dir
+ * @returns {string[]}
+ */
+function listFiles(dir) {
+  if (!fs.existsSync(dir)) return [];
+  /** @type {string[]} */
+  const out = [];
+  const walk = (/** @type {string} */ rel) => {
+    for (const entry of fs.readdirSync(path.join(dir, rel), { withFileTypes: true })) {
+      const next = rel === '' ? entry.name : `${rel}/${entry.name}`;
+      if (entry.isDirectory()) walk(next);
+      else if (entry.isFile()) out.push(next);
+    }
+  };
+  walk('');
+  return out.sort();
+}
+
+/**
+ * Write `content` to `target` unless it already holds it; a different existing
+ * file is kept as `<target>.bak` first.
+ *
+ * @param {string} target
+ * @param {string|Buffer} content
+ * @param {boolean} dryRun
+ * @returns {'same'|'new'|'updated'}
+ */
+function installFile(target, content, dryRun) {
+  const exists = fs.existsSync(target);
+  if (exists && Buffer.compare(fs.readFileSync(target), Buffer.from(content)) === 0) return 'same';
+  if (dryRun) return exists ? 'updated' : 'new';
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  if (exists) fs.copyFileSync(target, `${target}.bak`);
+  fs.writeFileSync(target, content);
+  return exists ? 'updated' : 'new';
+}
+
+/**
+ * Put (or refresh) the marked import block in the user CLAUDE.md, leaving every
+ * other line of the file as it was.
+ *
+ * @param {string} file
+ * @param {string} importLine
+ * @param {boolean} dryRun
+ * @returns {'same'|'new'|'updated'}
+ */
+function upsertImport(file, importLine, dryRun) {
+  const block = `${IMPORT_BEGIN}\n${importLine}\n${IMPORT_END}`;
+  const current = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  const begin = current.indexOf(IMPORT_BEGIN);
+  const end = current.indexOf(IMPORT_END);
+  let next;
+  if (begin !== -1 && end > begin) {
+    next = current.slice(0, begin) + block + current.slice(end + IMPORT_END.length);
+  } else {
+    next = current === '' ? `${block}\n` : `${current.replace(/\n*$/, '\n\n')}${block}\n`;
+  }
+  return installFile(file, next, dryRun);
+}
+
+/**
+ * Register the bundle's MCP servers at Claude Code user scope through the
+ * `claude` CLI (`PANTHEON_CLAUDE` overrides the binary). The CLI owns its
+ * config file, so this installer never edits it directly; without the CLI the
+ * exact commands are printed instead.
+ *
+ * @param {{root: string, dryRun: boolean}} options
+ */
+function registerClaudeMcp({ root, dryRun }) {
+  const configPath = path.join(root, '.mcp.json');
+  if (!fs.existsSync(configPath)) {
+    log('setup: this bundle ships no .mcp.json — no MCP server to register');
+    return;
+  }
+  const text = fs.readFileSync(configPath, 'utf8');
+  if (text.includes(PLACEHOLDER) && !dryRun) {
+    fail(`setup: .mcp.json still carries ${PLACEHOLDER}; it must be resolved before registering`);
+  }
+  const servers = JSON.parse(text).mcpServers ?? {};
+  const bin = process.env.PANTHEON_CLAUDE || 'claude';
+  for (const [name, config] of Object.entries(servers)) {
+    const args = ['mcp', 'add-json', '--scope', 'user', name, JSON.stringify(config)];
+    if (dryRun) {
+      log(`setup: would run ${bin} ${args.slice(0, 5).join(' ')} '<config>'`);
+      continue;
+    }
+    try {
+      execFileSync(bin, ['mcp', 'remove', '--scope', 'user', name], { stdio: 'ignore' });
+    } catch {
+      // Not registered yet: nothing to remove.
+    }
+    try {
+      execFileSync(bin, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+      log(`setup: registered MCP server ${name} at user scope`);
+    } catch (error) {
+      const code = /** @type {NodeJS.ErrnoException} */ (error).code;
+      if (code === 'ENOENT') {
+        log(`setup: ${bin} not found; register ${name} yourself with:`);
+        log(`  claude mcp add-json --scope user ${name} '${JSON.stringify(config)}'`);
+        continue;
+      }
+      fail(`setup: ${bin} mcp add-json ${name} failed: ${/** @type {Error} */ (error).message}`);
+    }
+  }
+}
+
+/**
+ * Install a Claude Code bundle at user scope. Agents keep their frontmatter
+ * guard hooks, re-pointed from the project copy to `<claudeHome>/hooks/`, so the
+ * per-agent rule runs in every project. Only the shared instructions are
+ * imported: the `zeus-*` rules would turn the main session into an orchestrator.
+ *
+ * @param {{root: string, platform: 'posix'|'win32', claudeHome: string, dryRun: boolean}} options
+ */
+function installClaudeUser({ root, platform, claudeHome, dryRun }) {
+  const bundleClaude = path.join(root, '.claude');
+  if (!fs.existsSync(path.join(bundleClaude, 'agents'))) {
+    fail('setup: --install-claude-user needs a Claude Code bundle (.claude/agents/ is missing)', 2);
+  }
+  const counts = { same: 0, new: 0, updated: 0 };
+  const note = (/** @type {'same'|'new'|'updated'} */ result) => {
+    counts[result] += 1;
+  };
+  const guardTarget = normalize(path.join(claudeHome, 'hooks', 'pantheon-guard.mjs'));
+  const userGuardCommand = `node "${guardTarget}"`;
+
+  for (const rel of listFiles(path.join(bundleClaude, 'agents')).filter((name) => name.endsWith('.md'))) {
+    const text = fs
+      .readFileSync(path.join(bundleClaude, 'agents', rel), 'utf8')
+      .split(JSON.stringify(PROJECT_GUARD_COMMAND))
+      .join(JSON.stringify(userGuardCommand));
+    note(installFile(path.join(claudeHome, 'agents', rel), text, dryRun));
+  }
+  const guardSource = path.join(bundleClaude, 'hooks', 'pantheon-guard.mjs');
+  if (fs.existsSync(guardSource)) note(installFile(guardTarget, fs.readFileSync(guardSource), dryRun));
+  for (const dir of ['skills', 'commands']) {
+    for (const rel of listFiles(path.join(bundleClaude, dir))) {
+      note(installFile(path.join(claudeHome, dir, rel), fs.readFileSync(path.join(bundleClaude, dir, rel)), dryRun));
+    }
+  }
+  const shared = path.join(root, 'PANTHEON-SHARED.md');
+  if (fs.existsSync(shared)) {
+    const sharedTarget = normalize(path.join(claudeHome, 'pantheon', 'PANTHEON-SHARED.md'));
+    note(installFile(sharedTarget, fs.readFileSync(shared), dryRun));
+    note(upsertImport(path.join(claudeHome, 'CLAUDE.md'), `@${sharedTarget}`, dryRun));
+  }
+  const verb = dryRun ? 'would install' : 'installed';
+  log(
+    `setup: ${verb} into ${normalize(claudeHome)} — ${counts.new} new, ${counts.updated} updated (previous kept as .bak), ${counts.same} unchanged`,
+  );
+  registerClaudeMcp({ root, dryRun });
+  if (platform === 'win32') log('setup: restart Claude Code after a user-scope install');
+}
+
 /**
  * Per-host closing notes: both Codex and zcode run hooks from a place this
  * installer cannot write safely, so the exact step is printed, never taken.
@@ -558,7 +728,7 @@ function main(options) {
       `setup: no bundle configuration found under ${root} — run this file from an extracted bundle, or regenerate the bundle`,
     );
   }
-  const { home, zcodeHome } = globalTargets(platform);
+  const { home, zcodeHome, claudeHome } = globalTargets(platform);
 
   if (options.print) {
     log(`setup: platform ${platform}`);
@@ -592,6 +762,7 @@ function main(options) {
     else log(`setup: --install-mcp not given; ${home} stays untouched`);
     if (options.installAgents) installAgents({ root, platform, zcodeHome, dryRun: true });
     else log(`setup: --install-agents not given; ${zcodeHome} stays untouched`);
+    if (options.installClaudeUser) installClaudeUser({ root, platform, claudeHome, dryRun: true });
     log('setup: dry run — nothing was written');
     return 0;
   }
@@ -611,6 +782,7 @@ function main(options) {
   else if (fs.existsSync(path.join(root, 'agents'))) {
     log(`setup: agent definitions were not installed; run this installer with --install-agents to copy them into ${zcodeHome}/agents`);
   }
+  if (options.installClaudeUser) installClaudeUser({ root, platform, claudeHome, dryRun: false });
 
   closingNotes(root);
   log(`setup: ready (platform ${platform}, bundle root ${root})`);

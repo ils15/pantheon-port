@@ -119,15 +119,21 @@ O alvo Claude Code usa os campos de subagente que o host aceita hoje:
 `skills:` não é emitido de propósito: o campo pré-carrega o conteúdo inteiro de
 cada skill listada no início do agente.
 
-Instalação no nível de usuário, com scouts em Haiku:
+Instalação no nível de usuário, com scouts em Haiku. O bundle precisa ficar num
+lugar permanente, porque o venv e a memória do MCP moram nele:
 
 ```sh
-node bin/port.mjs --source .sources/pantheon-opencode --out dist/claude-code \
-  --model-map apollo=haiku,iris=haiku --guard-path "$HOME/.claude/hooks/pantheon-guard.mjs"
-mkdir -p ~/.claude/agents ~/.claude/hooks
-cp dist/claude-code/.claude/agents/*.md ~/.claude/agents/
-cp dist/claude-code/.claude/hooks/pantheon-guard.mjs ~/.claude/hooks/
+node bin/port.mjs --source .sources/pantheon-opencode \
+  --out ~/.local/share/pantheon-port/claude-code --model-map apollo=haiku,iris=haiku
+node ~/.local/share/pantheon-port/claude-code/install/setup.mjs --install-claude-user
 ```
+
+O instalador cria o venv do MCP e copia para `~/.claude` os agentes (com o hook
+do guard apontando para `~/.claude/hooks/`), o guard, as skills e os comandos.
+Ele importa `PANTHEON-SHARED.md` no `~/.claude/CLAUDE.md` sem as regras `zeus-*`
+e registra `pantheon-memory` e `pantheon-resources` com
+`claude mcp add-json --scope user`. Todo arquivo substituído fica como `.bak`.
+Para desfazer o import, apague o bloco `pantheon-port:begin`/`end` do `CLAUDE.md`.
 
 Hooks de frontmatter de agentes do **projeto** só rodam depois que a pasta é
 aceita no diálogo de confiança do Claude Code; agentes de usuário

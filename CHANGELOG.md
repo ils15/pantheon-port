@@ -3,6 +3,23 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.0] - 2026-12-09
+
+### Added
+- **`install/setup.mjs --install-claude-user`** (Claude Code bundle): one command
+  installs the bundle at user scope. It copies agents, the guard, skills and
+  commands into `~/.claude` (or `$CLAUDE_CONFIG_DIR`), re-points the agents'
+  guard hooks at `~/.claude/hooks/pantheon-guard.mjs`, keeps every overwritten
+  file as `.bak`, and registers the MCP servers with
+  `claude mcp add-json --scope user` (`PANTHEON_CLAUDE` overrides the binary;
+  without the CLI the commands are printed).
+- **`PANTHEON-SHARED.md`**: the shared instructions without the `zeus-*`
+  orchestrator rules. The user install imports it from `~/.claude/CLAUDE.md`
+  inside a marked block and leaves the rest of the file as it was.
+
+### Changed
+- `CLAUDE.md` now says the guard runs from the agents' frontmatter `hooks`.
+
 ## [0.2.0] - 2026-12-09
 
 ### Added

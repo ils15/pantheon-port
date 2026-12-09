@@ -68,6 +68,8 @@ export function envFor(out, platform, extra = {}) {
   delete env.PANTHEON_PYTHON;
   delete env.CODEX_HOME;
   delete env.ZCODE_HOME;
+  delete env.CLAUDE_CONFIG_DIR;
+  delete env.PANTHEON_CLAUDE;
   env.HOME = extra.home ?? path.join(out, 'home');
   env.USERPROFILE = extra.home ?? path.join(out, 'home');
   env.ZCODE_HOME = extra.zcodeHome ?? path.join(out, 'home', '.zcode');

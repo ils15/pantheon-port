@@ -401,7 +401,13 @@ export function buildAntigravity(bundle, options) {
     ANTIGRAVITY_MCP_CONFIG_PATH,
     renderAntigravityMcpConfig({ serverNames: [...declaredServers] }),
   );
-  files.set(ANTIGRAVITY_README_PATH, renderAntigravityReadme());
+  files.set(
+    ANTIGRAVITY_README_PATH,
+    renderAntigravityReadme({
+      agentCount: bundle.agents.length,
+      ruleCount: [...files.keys()].filter((key) => key.startsWith(`${ANTIGRAVITY_RULE_DIR}/${ANTIGRAVITY_RULE_PREFIX}`)).length,
+    }),
+  );
   for (const [relPath, content] of installerFiles(options.installer)) {
     files.set(relPath, content);
   }

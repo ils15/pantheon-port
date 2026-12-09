@@ -149,7 +149,7 @@ export function renderAntigravityReport(report) {
   push();
   push('`mainAgent` and `subagent` are derived from the source `mode`, row for row,');
   push('never inherited from the host default (both `true`). `primary` → `true`/`false`');
-  push('(`zeus`); `all` → `true`/`true` (the six agents the source marks usable in');
+  push('(`zeus`); `all` → `true`/`true` (the ' + (report.agents.filter((agent) => agent.mainAgent).length - 1) + ' agents the source marks usable in');
   push('both roles); `subagent` → `false`/`true` (`apollo`). The primary-agent');
   push('selector therefore lists 12 names by the semantics of `all` — isso é fidelidade');
   push('à fonte, não ruído. Whether the app honours these flags is part of the');
@@ -349,7 +349,7 @@ export function renderAntigravityReport(report) {
 
   push('`mode` is the one source field that does **not** appear in this table:');
   push('`primary`, `all` and `subagent` map row for row to `mainAgent`/`subagent`,');
-  push('so the primary-agent selector lists **7 names** because six agents are');
+  push('so the primary-agent selector lists **' + report.agents.filter((agent) => agent.mainAgent).length + ' names** because ' + (report.agents.filter((agent) => agent.mainAgent).length - 1) + ' agents are');
   push('`all` in the source — isso é fidelidade à fonte, não ruído.');
   push();
 
@@ -483,11 +483,11 @@ export function renderAntigravityReport(report) {
   push('1. Gere o bundle e rode `./setup.sh` (ou `setup.cmd`) uma vez — o placeholder');
   push('   `${PANTHEON_BUNDLE_ROOT}` só é resolvido ali.');
   push('2. Abra o workspace gerado no Antigravity 2.32.2.');
-  push('3. No painel de customizações, confira as **13 rules** (`agent-*.md`: 8 de');
-  push('   agentes + 5 `agent-zeus-*`) e os **8 agentes**.');
+  push('3. No painel de customizações, confira as **' + report.rules.length + ' rules** (`agent-*.md`: ' + report.rules.filter((rule) => !rule.zeusScoped).length + ' de');
+  push('   agentes + ' + report.rules.filter((rule) => rule.zeusScoped).length + ' `agent-zeus-*`) e os **' + report.agents.length + ' agentes**.');
   push('4. Invoque um subagente **por nome** (por exemplo `hermes`) e confirme que ele');
   push('   responde com a persona esperada.');
-  push('5. Confirme que o seletor de agente primário lista **7 nomes** (`zeus` + os 6');
+  push('5. Confirme que o seletor de agente primário lista **' + report.agents.filter((agent) => agent.mainAgent).length + ' nomes** (`zeus` + os ' + (report.agents.filter((agent) => agent.mainAgent).length - 1) + '');
   push('   `all`), não 8: `apollo` é `subagent` na fonte. Sete nomes é a');
   push('   semântica de `all` preservada — isso é fidelidade à fonte, não ruído. Se os');
   push('   8 continuarem selecionáveis, `mainAgent`/`subagent` não estão sendo');
@@ -500,7 +500,7 @@ export function renderAntigravityReport(report) {
   push('   `enforced-global` **não** está provado: o status desce para `instrumented`,');
   push('   porque o arquivo está emitido e a execução pelo host é só documentada.');
   push();
-  push('Se os 8 agentes não aparecerem no painel, ou se a invocação por nome falhar,');
+  push('Se os ' + report.agents.length + ' agentes não aparecerem no painel, ou se a invocação por nome falhar,');
   push('o contrato de frontmatter estava errado: este relatório precisa ser corrigido');
   push('antes de qualquer afirmação de restrição. Até essa prova ser registrada,');
   push('`tools[]` e `skills[]` permanecem `declared-unverified`. O hook global é');

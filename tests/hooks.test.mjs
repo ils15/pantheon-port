@@ -188,7 +188,8 @@ test('PORTABILITY.md grades the rule status of all 8 agents', () => {
   assert.match(reportText, /`instrumented`/);
   assert.match(reportText, /`allowlist-only`/);
   assert.match(reportText, /`prose-only`/);
-  assert.match(reportText, /never observed in a real session/);
+  assert.match(reportText, /observed in Claude Code 2\.1\.335/);
+  assert.match(reportText, /npm run probe:claude/);
   assert.doesNotMatch(reportText, /enforced-by-hook/, 'the false claim is gone');
   assert.match(reportText, /## Garantias e não-garantias/);
   assert.match(

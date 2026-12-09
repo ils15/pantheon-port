@@ -180,9 +180,11 @@ export function renderReport(report) {
   push('## d) Per-agent rule status');
   push();
   push('Claude Code agent frontmatter cannot scope permissions, and no tool call');
-  push('carries the identity of the agent that made it: `agent_type` has never been');
-  push('observed in the payload of a real session. A rule scoped to one specialist');
-  push('therefore cannot be enforced by this target — it is a prompt convention. The');
+  push('carries the identity of the agent that made it: `agent_type` is sent in the');
+  push('PreToolUse payload of a subagent call by Claude Code (checked live with');
+  push('`npm run probe:claude` on Claude Code 2.1.335), so a per-agent rule discriminates');
+  push('there. Other targets send no identity: a rule scoped to one specialist is a');
+  push('prompt convention on those. The');
   push('statuses use the closed vocabulary in `src/vocab/tables.mjs`:');
   push();
   push('- `enforced-global` — the host applies the rule without knowing the agent.');
@@ -199,7 +201,7 @@ export function renderReport(report) {
   for (const agent of report.agents) {
     const binding =
       agent.enforcement.binding === 'agent_type'
-        ? '`agent_type` in the hook payload (never observed in a real session); absent → `prose-only`'
+        ? '`agent_type` in the hook payload (observed in Claude Code 2.1.335); absent → `prose-only`'
         : '—';
     push(`| ${agent.id} | \`${agent.enforcement.status}\` | ${agent.enforcement.scope} | ${binding} |`);
   }

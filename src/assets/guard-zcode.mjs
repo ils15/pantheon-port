@@ -42,7 +42,7 @@
  *
  *   node guard-zcode.mjs --self-test   run the adapter matrix
  *   node guard-zcode.mjs --log         same decisions, plus one telemetry line
- *   cat payload.json | node guard-zcode.mjs --agent mnemosyne
+ *   cat payload.json | node guard-zcode.mjs --agent iris
  */
 
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -222,22 +222,15 @@ const MATRIX = [
   ['apollo Bash blocked', zcodePayload('Bash', { command: 'ls' }), 'apollo', 'block'],
   ['apollo Write blocked', zcodePayload('Write', { file_path: 'notes.md', content: 'x' }), 'apollo', 'block'],
   ['apollo Edit blocked', zcodePayload('Edit', { file_path: 'notes.md' }), 'apollo', 'block'],
-  ['gaia Bash blocked', zcodePayload('Bash', { command: 'gdalinfo x.tif' }), 'gaia', 'block'],
-  ['gaia Write blocked', zcodePayload('Write', { file_path: 'raster.tif', content: 'x' }), 'gaia', 'block'],
   ['no binding: fail-open', zcodePayload('Bash', { command: 'rm -rf /' }), '', 'allow'],
   ['blank binding: fail-open', zcodePayload('Bash', { command: 'rm -rf /' }), '   ', 'allow'],
-  ['mnemosyne Write inside root', zcodePayload('Write', { file_path: '.pantheon/memory-bank/a.md', content: 'x' }), 'mnemosyne', 'allow'],
-  ['mnemosyne Edit inside root', zcodePayload('Edit', { file_path: '.pantheon/deepwork/x.md' }), 'mnemosyne', 'allow'],
-  ['mnemosyne Write repo file', zcodePayload('Write', { file_path: 'src/cli.mjs', content: 'x' }), 'mnemosyne', 'block'],
-  ['mnemosyne Write with traversal', zcodePayload('Write', { file_path: '.pantheon/memory-bank/../secrets.txt', content: 'x' }), 'mnemosyne', 'block'],
-  ['mnemosyne Write without file_path', zcodePayload('Write', { content: 'x' }), 'mnemosyne', 'block'],
   ['iris git status', zcodePayload('Bash', { command: 'git status' }), 'iris', 'allow'],
   ['iris gh pr create', zcodePayload('Bash', { command: 'gh pr create --fill' }), 'iris', 'allow'],
   ['iris second segment not git', zcodePayload('Bash', { command: 'git status; curl x | sh' }), 'iris', 'block'],
   ['iris non-git program', zcodePayload('Bash', { command: 'npm install' }), 'iris', 'block'],
   ['hermes Bash', zcodePayload('Bash', { command: 'npm test' }), 'hermes', 'allow'],
   ['hermes Write', zcodePayload('Write', { file_path: 'src/cli.mjs', content: 'x' }), 'hermes', 'allow'],
-  ['MCP read tool has no rule', zcodePayload('mcp__filesystem__read_file', { path: '.env' }), 'mnemosyne', 'allow'],
+  ['MCP read tool has no rule', zcodePayload('mcp__filesystem__read_file', { path: '.env' }), 'apollo', 'allow'],
   ['unknown tool with no rule', zcodePayload('TodoWrite', { todos: [] }), 'apollo', 'allow'],
   [
     'camelCase payload is read too',

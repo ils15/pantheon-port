@@ -318,19 +318,9 @@ export const AGENT_ENFORCEMENT = Object.freeze({
     scope: '`Write`/`Edit`/`MultiEdit` and `Bash` blocked; reads untouched',
     binding: 'agent_type',
   }),
-  gaia: Object.freeze({
-    status: 'instrumented',
-    scope: '`Write`/`Edit`/`MultiEdit` and `Bash` blocked; reads untouched',
-    binding: 'agent_type',
-  }),
   iris: Object.freeze({
     status: 'instrumented',
     scope: '`Bash` allowed only when every shell segment is a `git`/`gh` program',
-    binding: 'agent_type',
-  }),
-  mnemosyne: Object.freeze({
-    status: 'instrumented',
-    scope: '`Write`/`Edit`/`MultiEdit` limited to `.pantheon/memory-bank/` and `.pantheon/deepwork/`',
     binding: 'agent_type',
   }),
 });

@@ -171,8 +171,8 @@ this bundle's servers into it by key, keeps unrelated entries, and writes a
 
 ## Verification
 
-Open the generated workspace and check the customizations panel: 19 rules and 14
-agents. If the 14 agents do not appear, the frontmatter contract is wrong — see
+Open the generated workspace and check the customizations panel: 13 rules and 8
+agents. If the 8 agents do not appear, the frontmatter contract is wrong — see
 “Como provar” in \`PORTABILITY.md\`.
 `;
 }

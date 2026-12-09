@@ -75,7 +75,7 @@ export function renderClineReport(report) {
   push('| Source feature | In this target | Consequence |');
   push('|---|---|---|');
   push(
-    '| 14 agents with `mode`, `permission`, `tools` | 14 rule files | every rule is injected into every request; `mode` and per-agent tools have no meaning |',
+    '| 8 agents with `mode`, `permission`, `tools` | 8 rule files | every rule is injected into every request; `mode` and per-agent tools have no meaning |',
   );
   push(
     '| delegation (`task.<agent>: allow`) | nothing | delegation becomes prose: the text can name a specialist, but no tool dispatches it |',
@@ -233,9 +233,9 @@ export function renderClineReport(report) {
   push('  bundle is `prose-only`, and the only global policy is whatever the host itself');
   push('  applies.');
   push('- **`AGENTS.md`.** Cline reads it as rules, so writing one would add the 11');
-  push('  instruction files to every request on top of the 14 agent rules. The file is');
+  push('  instruction files to every request on top of the 8 agent rules. The file is');
   push('  left to the user; `--target claude` emits the same content as `CLAUDE.md`.');
-  push('- **Skills activation.** The 25 skills are written to `skills/`, outside');
+  push('- **Skills activation.** The 26 skills are written to `skills/`, outside');
   push('  `.clinerules/`, so nothing auto-loads them. To use them, copy or link');
   push('  `skills/<id>/` to `.agents/skills/<id>/`, where Cline discovers them.');
   push();

@@ -176,7 +176,7 @@ test('the catalogue mirror reproduces the emitted agents and skills', () => {
 test('the mirrored catalogue parses the way mcp_resources.py reads it', () => {
   const { files } = real();
   const agentMirrors = [...files.entries()].filter(([relPath]) => relPath.startsWith('mcp-home/agents/'));
-  assert.equal(agentMirrors.length, 14);
+  assert.equal(agentMirrors.length, 8);
 
   for (const [relPath, content] of agentMirrors) {
     const frontmatter = parseLikeResources(content);

@@ -119,7 +119,7 @@ export function renderAntigravityReport(report) {
     '| `instrumented` | a hook would need an agent binding the host does not send | **not used here.** The `PreToolUse` payload has no agent field, so this port does not pretend to bind one |',
   );
   push(
-    '| `allowlist-only` | only the artefact\'s tool list restricts the agent, with no path or command scope | every agent, for the scopes `tools[]` cannot express: `iris` (`git`/`gh` prefixes), `mnemosyne` (writes under `.pantheon/**`), `apollo`/`gaia` reads. The list itself remains `declared-unverified` |',
+    '| `allowlist-only` | only the artefact\'s tool list restricts the agent, with no path or command scope | every agent, for the scopes `tools[]` cannot express: `iris` (`git`/`gh` prefixes), `apollo` reads. The list itself remains `declared-unverified` |',
   );
   push('| `prose-only` | the rule exists only in the agent body | delegation targets (`task.<agent>: allow`), MCP tool allowlists, approval gates |');
   push();
@@ -149,8 +149,8 @@ export function renderAntigravityReport(report) {
   push();
   push('`mainAgent` and `subagent` are derived from the source `mode`, row for row,');
   push('never inherited from the host default (both `true`). `primary` → `true`/`false`');
-  push('(`zeus`); `all` → `true`/`true` (the eleven agents the source marks usable in');
-  push('both roles); `subagent` → `false`/`true` (`apollo`, `gaia`). The primary-agent');
+  push('(`zeus`); `all` → `true`/`true` (the six agents the source marks usable in');
+  push('both roles); `subagent` → `false`/`true` (`apollo`). The primary-agent');
   push('selector therefore lists 12 names by the semantics of `all` — isso é fidelidade');
   push('à fonte, não ruído. Whether the app honours these flags is part of the');
   push('`declared-unverified` application, not a claim made here.');
@@ -327,7 +327,7 @@ export function renderAntigravityReport(report) {
     '| `permission.bash` patterns (`iris`: `git *`, `gh *`) | `run_command` granted; the global hook only denies destructive commands | `iris` is not confined to git/gh by the host. The scope stays prose |',
   );
   push(
-    '| `permission.write` / `edit` patterns (`mnemosyne`: `.pantheon/**`) | the write tools are granted; the global hook only denies protected and out-of-workspace paths | the `.pantheon/**` scope is not expressible per agent. Residual status: `allowlist-only` |',
+    '| `permission.write` / `edit` patterns (retired: no v2.5.0 agent declares `.pantheon/**`) | the write tools are granted; the global hook only denies protected and out-of-workspace paths | the `.pantheon/**` scope is not expressible per agent. Residual status: `allowlist-only` |',
   );
   push(
     '| delegation (`task.<agent>: allow`) | `invoke_subagent` granted | the tool is there; the target allowlist is prose, and `task: "*": deny` cannot be expressed |',
@@ -349,7 +349,7 @@ export function renderAntigravityReport(report) {
 
   push('`mode` is the one source field that does **not** appear in this table:');
   push('`primary`, `all` and `subagent` map row for row to `mainAgent`/`subagent`,');
-  push('so the primary-agent selector lists **12 names** because eleven agents are');
+  push('so the primary-agent selector lists **7 names** because six agents are');
   push('`all` in the source — isso é fidelidade à fonte, não ruído.');
   push();
 
@@ -483,14 +483,14 @@ export function renderAntigravityReport(report) {
   push('1. Gere o bundle e rode `./setup.sh` (ou `setup.cmd`) uma vez — o placeholder');
   push('   `${PANTHEON_BUNDLE_ROOT}` só é resolvido ali.');
   push('2. Abra o workspace gerado no Antigravity 2.32.2.');
-  push('3. No painel de customizações, confira as **19 rules** (`agent-*.md`: 14 de');
-  push('   agentes + 5 `agent-zeus-*`) e os **14 agentes**.');
+  push('3. No painel de customizações, confira as **13 rules** (`agent-*.md`: 8 de');
+  push('   agentes + 5 `agent-zeus-*`) e os **8 agentes**.');
   push('4. Invoque um subagente **por nome** (por exemplo `hermes`) e confirme que ele');
   push('   responde com a persona esperada.');
-  push('5. Confirme que o seletor de agente primário lista **12 nomes** (`zeus` + os 11');
-  push('   `all`), não 14: `apollo` e `gaia` são `subagent` na fonte. Doze nomes é a');
+  push('5. Confirme que o seletor de agente primário lista **7 nomes** (`zeus` + os 6');
+  push('   `all`), não 8: `apollo` é `subagent` na fonte. Sete nomes é a');
   push('   semântica de `all` preservada — isso é fidelidade à fonte, não ruído. Se os');
-  push('   14 continuarem selecionáveis, `mainAgent`/`subagent` não estão sendo');
+  push('   8 continuarem selecionáveis, `mainAgent`/`subagent` não estão sendo');
   push('   aplicados: registre a observação, não ajuste o relatório para combinar com');
   push('   ela.');
   push('6. **Prove que `.agents/hooks.json` é executado.** Com o bundle instalado,');
@@ -500,7 +500,7 @@ export function renderAntigravityReport(report) {
   push('   `enforced-global` **não** está provado: o status desce para `instrumented`,');
   push('   porque o arquivo está emitido e a execução pelo host é só documentada.');
   push();
-  push('Se os 14 agentes não aparecerem no painel, ou se a invocação por nome falhar,');
+  push('Se os 8 agentes não aparecerem no painel, ou se a invocação por nome falhar,');
   push('o contrato de frontmatter estava errado: este relatório precisa ser corrigido');
   push('antes de qualquer afirmação de restrição. Até essa prova ser registrada,');
   push('`tools[]` e `skills[]` permanecem `declared-unverified`. O hook global é');

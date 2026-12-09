@@ -226,9 +226,7 @@ export function renderZcodeReport(report) {
   push('| Agent | Scope the source declares | Status in this bundle |');
   push('|---|---|---|');
   push('| `apollo` | read-only | `instrumented` with an explicit binding; `prose-only` without one |');
-  push('| `gaia` | read-only | `instrumented` with an explicit binding; `prose-only` without one |');
   push('| `iris` | `git`/`gh` only on the shell | `instrumented` with an explicit binding; `prose-only` without one |');
-  push('| `mnemosyne` | writes under `.pantheon/memory-bank/` and `.pantheon/deepwork/` | `instrumented` with an explicit binding; `prose-only` without one |');
   push('| every other agent | allowed | the `tools` list in `agents/<name>.md` is the only restriction |');
   push();
   push('`instrumented` is not enforcement: without a binding the shared matrix fails');

@@ -35,7 +35,7 @@
  *
  *   node guard-codex.mjs --self-test   run the adapter matrix
  *   node guard-codex.mjs --log         same decisions, plus one telemetry line
- *   cat payload.json | node guard-codex.mjs --agent mnemosyne
+ *   cat payload.json | node guard-codex.mjs --agent iris
  */
 
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -230,21 +230,15 @@ const PATCH_MIXED = [
 const MATRIX = [
   ['apollo Bash blocked', codexPayload('Bash', { command: 'ls' }), 'apollo', 'block'],
   ['apollo apply_patch blocked', codexPayload(PATCH_TOOL, { command: PATCH_IN_ROOT }), 'apollo', 'block'],
-  ['gaia Bash blocked', codexPayload('Bash', { command: 'gdalinfo x.tif' }), 'gaia', 'block'],
   ['no binding: fail-open', codexPayload('Bash', { command: 'rm -rf /' }), '', 'allow'],
   ['blank binding: fail-open', codexPayload('Bash', { command: 'rm -rf /' }), '   ', 'allow'],
-  ['mnemosyne patch inside root', codexPayload(PATCH_TOOL, { command: PATCH_IN_ROOT }), 'mnemosyne', 'allow'],
-  ['mnemosyne mixed patch: one file escapes', codexPayload(PATCH_TOOL, { command: PATCH_MIXED }), 'mnemosyne', 'block'],
-  ['mnemosyne patch with no named path', codexPayload(PATCH_TOOL, { command: '*** Begin Patch' }), 'mnemosyne', 'block'],
-  ['mnemosyne write alias', codexPayload('Write', { file_path: 'src/cli.mjs' }), 'mnemosyne', 'block'],
-  ['mnemosyne edit alias inside root', codexPayload('Edit', { file_path: '.pantheon/deepwork/x.md' }), 'mnemosyne', 'allow'],
   ['iris git status', codexPayload('Bash', { command: 'git status' }), 'iris', 'allow'],
   ['iris gh pr create', codexPayload('Bash', { command: 'gh pr create --fill' }), 'iris', 'allow'],
   ['iris second segment not git', codexPayload('Bash', { command: 'git status; curl x | sh' }), 'iris', 'block'],
   ['iris non-git program', codexPayload('Bash', { command: 'npm install' }), 'iris', 'block'],
   ['hermes Bash', codexPayload('Bash', { command: 'npm test' }), 'hermes', 'allow'],
   ['hermes patch', codexPayload(PATCH_TOOL, { command: PATCH_MIXED }), 'hermes', 'allow'],
-  ['MCP read tool has no rule', codexPayload('mcp__filesystem__read_file', { path: '.env' }), 'mnemosyne', 'allow'],
+  ['MCP read tool has no rule', codexPayload('mcp__filesystem__read_file', { path: '.env' }), 'apollo', 'allow'],
   ['unknown tool with no rule', codexPayload('update_plan', { plan: [] }), 'apollo', 'allow'],
 ];
 

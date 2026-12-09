@@ -156,15 +156,15 @@ export function declaredMcpServers(declared) {
  * The two role flags, derived from the raw source `mode`.
  *
  * The mapping is the source semantics, one row per value the source declares:
- * `primary` (`zeus`) is a top-level agent only, `all` (eleven agents) is both a
- * top-level agent and invocable as a subagent, and `subagent` (`apollo`, `gaia`)
+ * `primary` (`zeus`) is a top-level agent only, `all` (six agents) is both a
+ * top-level agent and invocable as a subagent, and `subagent` (`apollo`)
  * is a subagent only. The host defaults both flags to `true`, so the emitter
  * never relies on the default — it writes every row explicitly.
  *
  * The input is the bundle's `sourceMode`, not the IR's normalised `mode`: the IR
  * folds `all` into `subagent` for the targets that reach every agent through
  * delegation, and that normalisation would erase the role the source declares.
- * `all` therefore lists twelve names in the primary-agent selector; that is
+ * `all` therefore lists seven names in the primary-agent selector; that is
  * fidelity to the source, not noise. A mode the source does not declare
  * (`undefined` / `absent`) falls back to the conservative subagent-only pair
  * rather than inventing a primary role.

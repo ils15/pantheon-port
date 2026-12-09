@@ -112,8 +112,8 @@ test('every persona is an agents/<name>.md with camelCase name and description',
   const agents = /** @type {import('../src/ir/build.mjs').IrBundle} */ (bundle).agents;
   const emitted = [...files.keys()].filter((relPath) => relPath.startsWith(`${ZCODE_AGENT_DIR}/`) && relPath.endsWith('.md'));
 
-  assert.equal(agents.length, 14);
-  assert.equal(emitted.length, 14, 'one file per persona');
+  assert.equal(agents.length, 8);
+  assert.equal(emitted.length, 8, 'one file per persona');
   assert.deepEqual(
     emitted.sort(),
     AGENT_IDS.map((id) => `${ZCODE_AGENT_DIR}/${id}.md`).sort(),
@@ -220,9 +220,9 @@ test('a command that declares an argument hint keeps it, and nothing invents one
 
 test('skills keep the source path and format, references included', () => {
   const { files, report } = real();
-  assert.equal(report.skills.length, 25);
+  assert.equal(report.skills.length, 26);
   const skillDocs = [...files.keys()].filter((relPath) => relPath.endsWith('/SKILL.md') && relPath.startsWith(`${ZCODE_SKILL_DIR}/`));
-  assert.equal(skillDocs.length, 25);
+  assert.equal(skillDocs.length, 26);
 
   assert.equal(
     files.get(`${ZCODE_SKILL_DIR}/tdd-with-agents/SKILL.md`),
@@ -314,7 +314,7 @@ test('the emitted adapter passes its own matrix in the generated bundle', () => 
   const adapter = path.join(out, ZCODE_HOOK_PATH);
   const selfTest = spawnSync(process.execPath, [adapter, '--self-test'], { encoding: 'utf8' });
   assert.equal(selfTest.status, 0, selfTest.stdout + selfTest.stderr);
-  assert.match(selfTest.stdout, /25 passed, 0 failed/);
+  assert.match(selfTest.stdout, /18 passed, 0 failed/);
 
   const payload = JSON.stringify({
     session_id: 'session-123',
@@ -412,7 +412,7 @@ test('--install-agents copies the personas into ZCODE_HOME, backfilling a .bak f
     fs.readFileSync(path.join(out, 'agents/apollo.md'), 'utf8'),
     'the installed file is the bundle file',
   );
-  assert.match(installed.stderr, /14 agent definition\(s\) installed/);
+  assert.match(installed.stderr, /8 agent definition\(s\) installed/);
 });
 
 test('a bundle path with a quote is escaped, so the resolved config still parses', () => {
@@ -569,7 +569,7 @@ test('the CLI writes the zcode tree, is idempotent and --check follows an artifa
   assert.ok(fs.existsSync(path.join(out, `${ZCODE_SKILL_DIR}/tdd-with-agents/SKILL.md`)));
   assert.ok(fs.existsSync(path.join(out, `${ZCODE_COMMAND_DIR}/pantheon-focus.md`)));
   assert.ok(fs.existsSync(path.join(out, `${ZCODE_AGENT_DIR}/zeus.md`)));
-  assert.equal(fs.readdirSync(path.join(out, ZCODE_AGENT_DIR)).length, 14, 'agents/ holds one file per persona');
+  assert.equal(fs.readdirSync(path.join(out, ZCODE_AGENT_DIR)).length, 8, 'agents/ holds one file per persona');
   assert.ok(!fs.existsSync(path.join(out, 'CLAUDE.md')), 'the target does not read CLAUDE.md');
   assert.ok(!fs.existsSync(path.join(out, '.claude')), 'no Claude Code artefact');
 

@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   verify:
-    name: build, test and check all four targets
+    name: build, test and check all five targets
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -30,25 +30,28 @@ jobs:
         run: npm ci
 
       # Build must precede every assert: dist/ is generated, never versioned.
-      - name: Build all four targets
+      - name: Build all five targets
         run: |
           npm run port
           npm run port:cline
           npm run port:codex
           npm run port:zcode
+          npm run port:antigravity
 
       - name: Test suite
         run: node --test tests/*.test.mjs
 
-      - name: Drift check (claude, cline, codex, zcode)
+      - name: Drift check (claude, cline, codex, zcode, antigravity)
         run: |
           npm run check
           npm run check:cline
           npm run check:codex
           npm run check:zcode
+          npm run check:antigravity
 
       - name: Guard self-tests
         run: |
           npm run guard:selftest
           npm run guard:selftest:codex
           npm run guard:selftest:zcode
+          npm run guard:selftest:antigravity

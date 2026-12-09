@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildClaudeCode } from '../src/emit/claude-code.mjs';
+import { buildClaudeCode, isGrantableToolToken } from '../src/emit/claude-code.mjs';
 import { CLAUDE_TOOL_ALLOWLIST, FORBIDDEN_TOKENS } from '../src/vocab/tables.mjs';
 import { requireRealSource, sourceDir } from './helpers.mjs';
 
@@ -49,7 +49,7 @@ test('generated frontmatter and tools lists contain no forbidden token', () => {
 
     for (const tool of tools) {
       assert.ok(
-        CLAUDE_TOOL_ALLOWLIST.includes(tool),
+        isGrantableToolToken(tool),
         `${relPath}: ${JSON.stringify(tool)} is not in the closed tool allowlist`,
       );
     }

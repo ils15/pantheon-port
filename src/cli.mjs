@@ -58,6 +58,8 @@ const STRUCTURAL_VALIDATORS = new Map([
  * @property {string} out
  * @property {'claude'|'cline'|'codex'|'zcode'|'antigravity'} target
  * @property {string[]} agents
+ * @property {Record<string, string>} modelMap
+ * @property {string} guardPath
  * @property {boolean} check
  * @property {boolean} report
  * @property {boolean} help
@@ -77,6 +79,27 @@ function splitAgents(value) {
 }
 
 /**
+ * `--model-map apollo=haiku,iris=haiku` → { apollo: 'haiku', iris: 'haiku' }.
+ *
+ * @param {string} value
+ * @returns {Record<string, string>}
+ */
+export function splitModelMap(value) {
+  /** @type {Record<string, string>} */
+  const map = {};
+  for (const pair of value.split(',').map((item) => item.trim()).filter((item) => item !== '')) {
+    const eq = pair.indexOf('=');
+    const id = eq === -1 ? '' : pair.slice(0, eq).trim();
+    const model = eq === -1 ? '' : pair.slice(eq + 1).trim();
+    if (id === '' || model === '') throw new Error(`--model-map expects id=model pairs, got ${JSON.stringify(pair)}`);
+    if (map[id] !== undefined) throw new Error(`--model-map names ${JSON.stringify(id)} twice`);
+    map[id] = model;
+  }
+  if (Object.keys(map).length === 0) throw new Error('--model-map requires at least one id=model pair');
+  return map;
+}
+
+/**
  * @param {string[]} argv
  * @returns {CliOptions}
  */
@@ -87,6 +110,8 @@ export function parseArgs(argv) {
     out: '',
     target: 'claude',
     agents: [],
+    modelMap: {},
+    guardPath: '',
     check: false,
     report: false,
     help: false,
@@ -109,6 +134,12 @@ export function parseArgs(argv) {
       case '--agents':
         options.agents = splitAgents(requireValue(argv, ++i, arg));
         break;
+      case '--model-map':
+        options.modelMap = splitModelMap(requireValue(argv, ++i, arg));
+        break;
+      case '--guard-path':
+        options.guardPath = requireValue(argv, ++i, arg);
+        break;
       case '--check':
         options.check = true;
         break;
@@ -129,6 +160,9 @@ export function parseArgs(argv) {
   }
   if (!TARGETS.includes(options.target)) {
     throw new Error(`unknown target ${JSON.stringify(options.target)} (expected ${TARGETS.join(' or ')})`);
+  }
+  if (options.target !== 'claude' && (Object.keys(options.modelMap).length > 0 || options.guardPath !== '')) {
+    throw new Error('--model-map and --guard-path apply to --target claude only');
   }
   if (!outGiven) {
     options.out = DEFAULT_OUT[/** @type {'claude'|'cline'|'codex'|'zcode'|'antigravity'} */ (options.target)];
@@ -229,12 +263,15 @@ export function compareTree(outDir, files) {
 }
 
 const USAGE = [
-  'Usage: node bin/port.mjs --source <path> [--out <path>] [--target claude|cline|codex|zcode|antigravity] [--agents a,b] [--check] [--report]',
+  'Usage: node bin/port.mjs --source <path> [--out <path>] [--target claude|cline|codex|zcode|antigravity] [--agents a,b] [--model-map a=m] [--guard-path p] [--check] [--report]',
   '',
   '  --source <path>    pantheon-opencode checkout to port (read-only)',
   '  --out <path>       output directory (default: dist/<target>, e.g. dist/codex)',
   '  --target <name>    claude (default), cline, codex, zcode or antigravity',
   '  --agents <a,b,c>   emit only these agent ids (default: all)',
+  '  --model-map <a=m>  claude only: per-agent `model` (alias or id), e.g. apollo=haiku,iris=haiku',
+  '  --guard-path <p>   claude only: guard script the per-agent hook runs (default: the bundle copy',
+  '                     under $CLAUDE_PROJECT_DIR); use it for a user-level install in ~/.claude',
   '  --check            regenerate in memory and compare; exit 1 on drift',
   '  --report           print PORTABILITY.md to stdout',
   '',
@@ -256,9 +293,10 @@ const USAGE = [
  * @param {string} target
  * @param {string} source absolute path to the source checkout
  * @param {string[]} agents requested agent ids, empty for all
+ * @param {{modelMap?: Record<string, string>, guardPath?: string}} [claudeOptions] Claude Code only
  * @returns {{files: Map<string, string>, report: any, reportText: string, warnings?: string[]}}
  */
-function buildTarget(target, source, agents) {
+function buildTarget(target, source, agents, claudeOptions = {}) {
   if (target === 'cline') return buildCline(buildIr(source, { agents }));
   // One installer source for every target that ships resolvable configuration.
   const installer = readInstallerAsset();
@@ -271,7 +309,7 @@ function buildTarget(target, source, agents) {
   if (target === 'antigravity') {
     return buildAntigravity(buildIr(source, { agents }), { guard: readAntigravityGuardAssets(), installer });
   }
-  return buildClaudeCode(source, { agents, installer });
+  return buildClaudeCode(source, { agents, installer, ...claudeOptions });
 }
 
 /**
@@ -335,7 +373,10 @@ export function run(argv) {
   /** @type {{files: Map<string, string>, report: any, reportText: string, warnings?: string[]}} */
   let built;
   try {
-    built = buildTarget(options.target, source, options.agents);
+    built = buildTarget(options.target, source, options.agents, {
+      modelMap: options.modelMap,
+      guardPath: options.guardPath,
+    });
   } catch (error) {
     return { exitCode: 1, stdout: '', stderr: `port failed: ${error.message}\n` };
   }

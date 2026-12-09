@@ -201,7 +201,7 @@ export function renderReport(report) {
   for (const agent of report.agents) {
     const binding =
       agent.enforcement.binding === 'agent_type'
-        ? '`agent_type` in the hook payload (observed in Claude Code 2.1.335); absent → `prose-only`'
+        ? 'frontmatter `hooks` (runs inside this agent only) + `agent_type` in the payload (observed in Claude Code 2.1.335); absent → `prose-only`'
         : '—';
     push(`| ${agent.id} | \`${agent.enforcement.status}\` | ${agent.enforcement.scope} | ${binding} |`);
   }

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { buildClaudeCode, toolsForCapabilities } from '../src/emit/claude-code.mjs';
+import { buildClaudeCode, isGrantableToolToken, toolsForCapabilities } from '../src/emit/claude-code.mjs';
 import { CLAUDE_TOOL_ALLOWLIST } from '../src/vocab/tables.mjs';
 import { parseDocument } from '../src/parse/frontmatter.mjs';
 import { AGENT_IDS, edgeSourceDir, requireRealSource, sourceDir } from './helpers.mjs';
@@ -43,16 +43,17 @@ test('emits one agent file per agent with a closed tools CSV', () => {
 
   for (const relPath of agentPaths) {
     const doc = readGenerated(relPath);
-    assert.deepEqual(Object.keys(doc.data), ['name', 'description', 'tools'], `${relPath}: key order`);
+    const keys = Object.keys(doc.data);
+    assert.deepEqual(keys.slice(0, 3), ['name', 'description', 'tools'], `${relPath}: key order`);
+    const optional = ['model', 'effort', 'hooks'];
+    const rest = keys.slice(3);
+    assert.deepEqual(rest, optional.filter((key) => rest.includes(key)), `${relPath}: optional keys in documented order`);
     const tokens = String(doc.data.tools)
       .split(',')
       .map((token) => token.trim())
       .filter((token) => token !== '');
     for (const token of tokens) {
-      assert.ok(
-        CLAUDE_TOOL_ALLOWLIST.includes(token),
-        `${relPath}: token ${token} is outside the allowlist`,
-      );
+      assert.ok(isGrantableToolToken(token), `${relPath}: token ${token} is outside the allowlist`);
     }
     assert.equal(new Set(tokens).size, tokens.length, `${relPath}: duplicate tool token`);
   }
@@ -61,7 +62,21 @@ test('emits one agent file per agent with a closed tools CSV', () => {
 test('tools derive from capabilities, not from the source tool names', () => {
   const { files } = real();
   const apollo = readGenerated('.claude/agents/apollo.md');
-  assert.equal(apollo.data.tools, 'Read, Grep, Glob, WebFetch');
+  const apolloTools = String(apollo.data.tools).split(', ');
+  assert.deepEqual(
+    apolloTools.filter((tool) => CLAUDE_TOOL_ALLOWLIST.includes(tool)),
+    ['Read', 'Grep', 'Glob', 'WebFetch'],
+  );
+  assert.deepEqual(
+    apolloTools.filter((tool) => !CLAUDE_TOOL_ALLOWLIST.includes(tool)),
+    [
+      'ListMcpResourcesTool',
+      'ReadMcpResourceTool',
+      'mcp__pantheon-memory__memory_search',
+      'mcp__pantheon-memory__code_query',
+      'mcp__pantheon-memory__code_neighbors',
+    ],
+  );
 
   const zeus = readGenerated('.claude/agents/zeus.md');
   assert.match(zeus.data.tools, /^Agent, Read/);
@@ -186,7 +201,8 @@ test('PORTABILITY.md reports degradations, rewrites and untokenised capabilities
   assert.match(reportText, /## a\) Degraded features, by agent/);
   assert.match(reportText, /## b\) Vocabulary rewritten in bodies/);
   assert.match(reportText, /## c\) Capabilities with no target token/);
-  assert.match(reportText, /reasoning_effort `medium`/);
+  assert.doesNotMatch(reportText, /reasoning_effort `medium` has no Claude Code equivalent/, 'effort is emitted now');
+  assert.match(reportText, /would preload every listed skill in full/);
   assert.match(reportText, /temperature `0\.3`/);
   assert.match(reportText, /todowrite/);
   assert.match(reportText, /## e\) MCP servers/);
@@ -210,7 +226,7 @@ test('vocabulary rewrite fires on tool syntax only', () => {
 test('edge fixture: unknown permissions never reach the tools CSV', () => {
   const edge = buildClaudeCode(edgeSourceDir);
   const doc = readGenerated('.claude/agents/edge-b.md', edge);
-  assert.deepEqual(Object.keys(doc.data), ['name', 'description', 'tools']);
+  assert.deepEqual(Object.keys(doc.data).slice(0, 3), ['name', 'description', 'tools']);
   const tokens = String(doc.data.tools).split(', ').filter(Boolean);
   assert.deepEqual(tokens, ['Agent', 'Read', 'Grep', 'Glob', 'Bash']);
   assert.ok(!String(doc.data.tools).includes('mystery'));

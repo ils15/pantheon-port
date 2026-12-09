@@ -63,6 +63,34 @@ export const CLAUDE_TOOL_ALLOWLIST = Object.freeze([
 ]);
 
 /**
+ * `effort` values a Claude Code subagent accepts. A source `reasoning_effort`
+ * outside this list is reported, never written.
+ *
+ * @type {readonly string[]}
+ */
+export const CLAUDE_EFFORT_LEVELS = Object.freeze(['low', 'medium', 'high', 'xhigh', 'max']);
+
+/** `model` values a Claude Code subagent accepts: an alias, `inherit` or a full model id. */
+export const CLAUDE_MODEL_PATTERN = /^(?:sonnet|opus|haiku|fable|inherit|claude-[a-z0-9][a-z0-9.-]*)$/;
+
+/**
+ * Built-in tools that read MCP resources. A resources-only server exposes no
+ * `mcp__<server>__<tool>` tool, so an agent that declares it needs these.
+ *
+ * @type {readonly string[]}
+ */
+export const CLAUDE_MCP_RESOURCE_TOOLS = Object.freeze(['ListMcpResourcesTool', 'ReadMcpResourceTool']);
+
+/** MCP servers in the bundle that serve resources rather than tools. */
+export const MCP_RESOURCE_SERVERS = Object.freeze(['pantheon-resources']);
+
+/**
+ * Command the per-agent frontmatter hook runs when no `--guard-path` is given:
+ * the guard shipped inside the project bundle.
+ */
+export const GUARD_DEFAULT_COMMAND = 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/pantheon-guard.mjs"';
+
+/**
  * Abstract capability → Claude Code tool tokens.
  *
  * @type {Readonly<Record<string, readonly string[]>>}

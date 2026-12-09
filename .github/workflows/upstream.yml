@@ -1,0 +1,78 @@
+name: upstream drift
+
+# Rebuilds every target against the latest pantheon-opencode `main` on a
+# schedule, so a source change (roster, skills, permissions) shows up as an
+# issue here before it reaches a user. CI on push covers the port's own changes.
+# GitHub pauses scheduled workflows after 60 days without repository activity.
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  drift:
+    name: port against upstream main
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: npm
+
+      - name: Clone source pack (latest main)
+        id: source
+        run: |
+          git clone --depth 1 --branch main https://github.com/ils15/pantheon-opencode .sources/pantheon-opencode
+          echo "sha=$(git -C .sources/pantheon-opencode rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          echo "subject=$(git -C .sources/pantheon-opencode log -1 --format=%s)" >> "$GITHUB_OUTPUT"
+
+      - name: Install
+        run: npm ci
+
+      - name: Build, test and check
+        id: verify
+        run: |
+          set -o pipefail
+          {
+            npm run port && npm run port:cline && npm run port:codex && npm run port:zcode && npm run port:antigravity &&
+            node --test tests/*.test.mjs &&
+            npm run check && npm run check:cline && npm run check:codex && npm run check:zcode && npm run check:antigravity
+          } 2>&1 | tee verify.log
+
+      - name: Open or update the drift issue
+        if: failure() && steps.verify.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ steps.source.outputs.sha }}
+          SUBJECT: ${{ steps.source.outputs.subject }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh label create upstream-drift --color B60205 --description "pantheon-opencode main no longer ports cleanly" 2>/dev/null || true
+          {
+            echo "The scheduled port against pantheon-opencode \`main\` failed."
+            echo
+            echo "- Upstream commit: \`$SHA\` — $SUBJECT"
+            echo "- Run: $RUN_URL"
+            echo
+            echo '<details><summary>Failing tests (tail)</summary>'
+            echo
+            echo '```'
+            grep -E '^(✖|not ok|ℹ (tests|pass|fail))' verify.log | tail -40 || tail -40 verify.log
+            echo '```'
+            echo '</details>'
+          } > body.md
+          existing=$(gh issue list --label upstream-drift --state open --json number --jq '.[0].number')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file body.md
+          else
+            gh issue create --title "Upstream drift: pantheon-opencode $SHA breaks the port" --label upstream-drift --body-file body.md
+          fi

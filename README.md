@@ -105,6 +105,34 @@ node bin/port.mjs --source .sources/pantheon-opencode --out dist/antigravity --t
 
 Exit codes: `0` success, `1` drift or port failure, `2` argument error.
 
+## Claude Code: campos de subagente (v0.2)
+
+O alvo Claude Code usa os campos de subagente que o host aceita hoje:
+
+| Campo | Origem | Observação |
+|---|---|---|
+| `effort` | `reasoning_effort` da fonte | sempre emitido quando o valor é um nível válido |
+| `model` | `--model-map apollo=haiku,iris=haiku` | opt-in; sem a flag o agente herda o modelo da sessão |
+| `hooks` | `AGENT_ENFORCEMENT` (`apollo`, `iris`) | o guard roda dentro do próprio agente; `--guard-path` aponta para uma cópia em `~/.claude/hooks/` numa instalação de usuário |
+| `mcp__pantheon-memory__*`, `ListMcpResourcesTool`, `ReadMcpResourceTool` em `tools:` | `mcp_tools` da fonte | sem eles um agente com allowlist não alcança o MCP |
+
+`skills:` não é emitido de propósito: o campo pré-carrega o conteúdo inteiro de
+cada skill listada no início do agente.
+
+Instalação no nível de usuário, com scouts em Haiku:
+
+```sh
+node bin/port.mjs --source .sources/pantheon-opencode --out dist/claude-code \
+  --model-map apollo=haiku,iris=haiku --guard-path "$HOME/.claude/hooks/pantheon-guard.mjs"
+mkdir -p ~/.claude/agents ~/.claude/hooks
+cp dist/claude-code/.claude/agents/*.md ~/.claude/agents/
+cp dist/claude-code/.claude/hooks/pantheon-guard.mjs ~/.claude/hooks/
+```
+
+Hooks de frontmatter de agentes do **projeto** só rodam depois que a pasta é
+aceita no diálogo de confiança do Claude Code; agentes de usuário
+(`~/.claude/agents`) não dependem disso.
+
 ## The structural comparisons: files the installer rewrites
 
 Every bundle **with resolvable configuration** — Claude Code, Codex, zcode and

@@ -35,6 +35,8 @@ Tracks pantheon-opencode **v2.5.1**.
 - `tests/guard-scopes.test.mjs`: the guard's read-only set and `iris` program
   allowlist must match the source `scopes`. A new restricted agent upstream
   fails the daily drift workflow instead of going unenforced.
+- CI builds against the pinned source release (`v2.5.1`); the daily upstream
+  workflow still follows `main`.
 
 ## [0.3.0] - 2026-12-09
 

@@ -74,7 +74,7 @@ versionado — está em `## Usage` logo abaixo.
 ## Usage
 
 ```sh
-git clone --depth 1 https://github.com/ils15/pantheon-opencode .sources/pantheon-opencode
+git clone --depth 1 --branch v2.5.1 https://github.com/ils15/pantheon-opencode .sources/pantheon-opencode
 npm install
 
 node bin/port.mjs --source .sources/pantheon-opencode --out dist/claude-code

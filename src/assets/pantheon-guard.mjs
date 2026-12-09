@@ -537,7 +537,7 @@ function judgeShellCommand(command) {
  * copy per adapter. All four functions are pure: they never execute, evaluate or
  * resolve anything.
  */
-export { programOf, segmentsOf, skipPreamble, tokenize };
+export { programOf, segmentsOf, skipPreamble, tokenize, READ_ONLY_AGENTS, SHELL_ALLOWLIST };
 
 /**
  * Decide one tool call. Pure: no I/O, no environment, no filesystem.

@@ -3,6 +3,39 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.4.0] - 2026-12-09
+
+Tracks pantheon-opencode **v2.5.1**.
+
+### Changed
+- 💥 **Instruction scope follows the source `agents:` selector** instead of the
+  `zeus-*` file-name prefix, the same rule as upstream `build-agents-md`.
+  `agents: ["*"]` or no selector means shared, an explicit list means those
+  agents only, and a malformed selector means no one.
+  - Shared (`CLAUDE.md`, `AGENTS.md`, `PANTHEON-SHARED.md`): agent-return-format,
+    memory-protocol, test-economy, yagni, zeus-communication-rules. The last one
+    says it applies to all agents; the old prefix rule kept it Zeus-only.
+  - Agent-scoped, now appended to the agents they name: backend-standards
+    (hermes), frontend-standards (aphrodite), the new fast-path-workflow
+    (zeus, themis, hermes, demeter), and the four other `zeus-*` files.
+  - Claude Code: scoped blocks are appended to `.claude/agents/<id>.md`.
+    Codex and zcode: they generalize the old Zeus-only append. Antigravity: one
+    `model_decision` rule per scoped instruction whose description names its
+    agents. A scoped file that no bundled agent receives is reported, never
+    folded into the shared set.
+  - Regenerate an Antigravity bundle into a clean folder (or delete
+    `.agents/rules/agent-zeus-communication-rules.md`): the port does not
+    remove files it no longer emits, and `--check` reports that rule as extra.
+
+### Added
+- Roster schema v2 fields parsed into the IR: `suggested_model` (reported for
+  Claude Code, not mapped, since it is an OpenCode model ref; `--model-map`
+  still pins a Claude model) and `scopes` (`write_scope`,
+  `allowed_shell_patterns`).
+- `tests/guard-scopes.test.mjs`: the guard's read-only set and `iris` program
+  allowlist must match the source `scopes`. A new restricted agent upstream
+  fails the daily drift workflow instead of going unenforced.
+
 ## [0.3.0] - 2026-12-09
 
 ### Added

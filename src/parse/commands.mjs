@@ -10,6 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseDocument } from './frontmatter.mjs';
+import { instructionAgents } from '../ir/instruction-scope.mjs';
 
 /**
  * @param {import('./frontmatter.mjs').FrontmatterDocument} doc
@@ -87,6 +88,6 @@ export function readInstructions(dir) {
       // Targets that ship an instruction as a trigger-gated rule need a
       // description; it is read here so an emitter never has to derive one.
       const description = typeof doc.data.description === 'string' ? doc.data.description.trim() : '';
-      return { file, title, description, body: doc.body.replace(/^\n+/, '') };
+      return { file, title, description, agents: instructionAgents(doc.data), body: doc.body.replace(/^\n+/, '') };
     });
 }

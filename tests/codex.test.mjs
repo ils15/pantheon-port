@@ -6,6 +6,7 @@
  * test) to prove the emitted TOML parses with a third-party parser.
  */
 
+import { scopedInstructions, sharedInstructions } from '../src/ir/instruction-scope.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -120,7 +121,10 @@ test('the developer_instructions body is the source body plus the shared rewrite
     const emitted = parseAgent(ir.id).developer_instructions;
     const sourceBody = ir.body.startsWith('\n') ? ir.body.slice(1) : ir.body;
     const normalised = sourceBody.endsWith('\n') ? sourceBody : `${sourceBody}\n`;
-    const prefix = ir.id === 'zeus' ? normalised : emitted;
+    const hasScoped = scopedInstructions(/** @type {import('../src/ir/build.mjs').IrBundle} */ (bundle).instructions).some(
+      (instruction) => instruction.agents.includes(ir.id),
+    );
+    const prefix = hasScoped ? normalised : emitted;
 
     assert.ok(
       prefix.startsWith(normalised.slice(0, Math.min(40, normalised.length))),
@@ -130,15 +134,15 @@ test('the developer_instructions body is the source body plus the shared rewrite
       .replace(/`Task\(/g, '`task(')
       .replace(/`Task`/g, '`task`')
       .replace(/`Bash`/g, '`execute`');
-    if (ir.id === 'zeus') {
+    if (hasScoped) {
       assert.ok(
         reversed.startsWith(normalised),
-        'zeus: everything before the appended block is the rewritten body',
+        `${ir.id}: everything before the appended block is the rewritten body`,
       );
       assert.equal(
         reversed.slice(normalised.length).startsWith('\n---\n'),
         true,
-        'zeus: the appended block is separated by a rule',
+        `${ir.id}: the appended block is separated by a rule`,
       );
     } else {
       assert.equal(reversed, normalised, `${ir.id}: only table rewrites changed the body`);
@@ -146,24 +150,14 @@ test('the developer_instructions body is the source body plus the shared rewrite
   }
 });
 
-test('only zeus receives the zeus-* instruction files', () => {
-  const zeus = parseAgent('zeus').developer_instructions;
-  const scoped = /** @type {import('../src/ir/build.mjs').IrBundle} */ (bundle).instructions.filter((instruction) =>
-    instruction.file.startsWith('zeus-'),
-  );
-  assert.equal(scoped.length, 5);
-
-  for (const instruction of scoped) {
-    assert.ok(zeus.includes(`## ${instructionId(instruction.file)}`), `${instruction.file}: heading in zeus.toml`);
-  }
+test('each agent receives exactly the instruction files scoped to it', () => {
+  const scoped = scopedInstructions(/** @type {import('../src/ir/build.mjs').IrBundle} */ (bundle).instructions);
+  assert.equal(scoped.length, 7);
   for (const id of AGENT_IDS) {
-    if (id === 'zeus') continue;
     const body = parseAgent(id).developer_instructions;
     for (const instruction of scoped) {
-      assert.ok(
-        !body.includes(instruction.body.trimEnd().slice(0, 60)),
-        `${id}: must not carry ${instruction.file}`,
-      );
+      const expected = instruction.agents.includes(id);
+      assert.equal(body.includes(`## ${instructionId(instruction.file)}\n`), expected, `${id} / ${instruction.file}`);
     }
   }
 });
@@ -171,10 +165,12 @@ test('only zeus receives the zeus-* instruction files', () => {
 test('AGENTS.md carries only the shared instructions, measured against 32 KiB', () => {
   const content = artifact(CODEX_AGENTS_MD);
   const instructions = /** @type {import('../src/ir/build.mjs').IrBundle} */ (bundle).instructions;
-  const shared = instructions.filter((instruction) => !instruction.file.startsWith('zeus-'));
+  const shared = sharedInstructions(instructions);
 
-  assert.equal(shared.length, 6);
-  assert.doesNotMatch(content, /^## zeus-/m, 'no zeus-* heading may leak into the shared file');
+  assert.equal(shared.length, 5);
+  for (const instruction of scopedInstructions(instructions)) {
+    assert.ok(!content.includes(`## ${instructionId(instruction.file)}\n`), `${instruction.file}: no scoped heading in the shared file`);
+  }
   assert.doesNotMatch(content, /^---$/m, 'no frontmatter fence: AGENTS.md is plain markdown');
 
   const headings = shared.map((instruction) => `## ${instructionId(instruction.file)}`);
@@ -497,7 +493,7 @@ test('the CLI writes the Codex tree, is idempotent and --check follows an agent 
   assert.equal(run(['--source', sourceDir, '--out', out, '--target', 'codex', '--check']).exitCode, 0);
 });
 
-test('--agents narrows the bundle, the catalogue mirror and zeus instructions', () => {
+test('--agents narrows the bundle, the catalogue mirror and the scoped instructions', () => {
   requireRealSource();
   const subset = buildCodex(buildIr(sourceDir, { agents: ['zeus', 'apollo'] }), {
     guard: readCodexGuardAssets(),
@@ -508,14 +504,14 @@ test('--agents narrows the bundle, the catalogue mirror and zeus instructions', 
     [...subset.files.keys()].filter((relPath) => relPath.startsWith('mcp-home/agents/')).sort(),
     ['mcp-home/agents/apollo.md', 'mcp-home/agents/zeus.md'],
   );
-  assert.equal(subset.report.agentsMd.shared.length, 6, 'shared instructions are not agent-filtered');
+  assert.equal(subset.report.agentsMd.shared.length, 5, 'shared instructions are not agent-filtered');
 
   const withoutZeus = buildCodex(buildIr(sourceDir, { agents: ['hermes'] }), { guard: readCodexGuardAssets() });
   const body = /** @type {any} */ (
     JSON.parse(JSON.stringify(parse(/** @type {string} */ (withoutZeus.files.get('.codex/agents/hermes.toml')))))
   );
-  assert.ok(!body.developer_instructions.includes('# Zeus-only instructions'));
-  assert.match(withoutZeus.reportText, /was not part of this bundle/);
+  assert.ok(!body.developer_instructions.includes('## zeus-anti-stall\n'), 'zeus rules stay with zeus');
+  assert.ok(body.developer_instructions.includes('## backend-standards\n'), 'hermes keeps its own scoped rules');
 });
 
 test('the catalogue mirror keeps the YAML shape pantheon-resources parses', () => {

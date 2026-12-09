@@ -145,16 +145,16 @@ export function renderZcodeReport(report) {
   push('`thoughtLevel` are not emitted: the source declares neither, and a value it');
   push('never declared would be invented.');
   push();
-  push('The five `zeus-*` instruction files are appended **inside `zeus.md`** as `##`');
-  push('blocks. They are scoped to that agent in the source, and this file is read by');
-  push('one agent only — folding them into `AGENTS.md` would hand every persona Zeus’s');
-  push('operating rules.');
+  push('Instruction files the source scopes to some agents (`agents:` in their');
+  push('frontmatter) are appended **inside those agents\' files** as `##` blocks. Each');
+  push('agent file is read by one agent only — folding them into `AGENTS.md` would hand');
+  push('every persona another agent\'s operating rules.');
   push();
-  push('| Agent | File chars | `tools` emitted | `zeus-*` blocks appended |');
+  push('| Agent | File chars | `tools` emitted | Scoped blocks appended |');
   push('|---|---|---|---|');
   for (const agent of report.agents) {
     push(
-      `| \`${agent.id}\` | ${agent.chars} | ${agent.tools.length > 0 ? agent.tools.join(', ') : '— (no mapped capability)'} | ${agent.zeusInstructions > 0 ? agent.zeusInstructions : '—'} |`,
+      `| \`${agent.id}\` | ${agent.chars} | ${agent.tools.length > 0 ? agent.tools.join(', ') : '— (no mapped capability)'} | ${agent.scopedInstructions > 0 ? agent.scopedInstructions : '—'} |`,
     );
   }
   push();
@@ -178,8 +178,8 @@ export function renderZcodeReport(report) {
   push('to on for user-level subagents since v3.7.1 — so the persona also receives the');
   push('workspace `AGENTS.md`, which is the shared-instructions half of this bundle.');
   push();
-  if (!report.agents.some((agent) => agent.zeusInstructions > 0)) {
-    push('`zeus` was not part of this bundle, so the `zeus-*` instruction files were');
+  if (!report.agents.some((agent) => agent.scopedInstructions > 0)) {
+    push('No agent of this bundle is named by a scoped instruction file, so those files were');
     push('not emitted anywhere. They are not folded into the shared block.');
     push();
   }
@@ -427,7 +427,7 @@ export function renderZcodeReport(report) {
   push('## Quality gate');
   push();
   push('`tests/zcode.test.mjs` fails when an `agents/*.md` loses its `name`/');
-  push('`description`, when a `zeus-*` block leaks outside `zeus.md`, when `AGENTS.md`');
+  push('`description`, when a scoped block leaks outside its agents, when `AGENTS.md`');
   push('grows a persona section or passes 20 000 bytes, when `.zcode/config.json` stops');
   push('parsing, when `agents/` is missing from `--check`, when `.agents/mcp.json` or');
   push('`.zcode/skills/` is emitted, when `--install-agents` writes without the flag, or');

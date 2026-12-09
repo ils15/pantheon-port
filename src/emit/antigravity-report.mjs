@@ -54,8 +54,8 @@ function counted(value) {
 export function renderAntigravityReport(report) {
   const lines = [];
   const push = (/** @type {string} */ line = '') => lines.push(line);
-  const agentRules = report.rules.filter((rule) => !rule.zeusScoped);
-  const zeusRules = report.rules.filter((rule) => rule.zeusScoped);
+  const agentRules = report.rules.filter((rule) => !rule.scoped);
+  const scopedRules = report.rules.filter((rule) => rule.scoped);
   const sandboxed = report.agents.filter((agent) => agent.policy === 'sandbox').length;
   const primaryAgents = report.agents.filter((agent) => agent.mainAgent).length;
 
@@ -91,7 +91,7 @@ export function renderAntigravityReport(report) {
   push('|---|---|');
   push(`| Custom agents (\`${report.agents[0]?.relPath.replace(/[^/]+$/, '') ?? '.agents/agents/'}*.md\`) | ${report.agents.length} |`);
   push(`| Agent rules (\`${ANTIGRAVITY_RULE_DIR}/agent-*.md\`, \`model_decision\`) | ${agentRules.length} |`);
-  push(`| Zeus-scoped rules (\`${ANTIGRAVITY_RULE_DIR}/agent-zeus-*.md\`) | ${zeusRules.length} |`);
+  push(`| Agent-scoped instruction rules (\`${ANTIGRAVITY_RULE_DIR}/agent-<instruction>.md\`) | ${scopedRules.length} |`);
   push(`| Skills (\`.agents/skills/<name>/SKILL.md\`) | ${report.skills.length} |`);
   push(`| Shared instruction blocks inside \`AGENTS.md\` | ${report.agentsMd.shared.length} files |`);
   push(`| \`AGENTS.md\` cost | ${report.agentsMd.bytes} bytes (~${report.agentsMd.tokens} tokens) |`);
@@ -303,9 +303,9 @@ export function renderAntigravityReport(report) {
   push('Two consequences worth stating:');
   push();
   push('- the `description` is the whole index entry. All fourteen agent descriptions');
-  push('  come verbatim from the source agent frontmatter, and the five Zeus-scoped');
-  push('  rules carry the `description` their instruction file already declares. None');
-  push('  is paraphrased or invented here.');
+  push('  come verbatim from the source agent frontmatter, and each agent-scoped');
+  push('  instruction rule carries the `description` its file already declares, plus the');
+  push('  agents it is for. None is paraphrased or invented here.');
   push('- an empty `description` under `model_decision`, or any `trigger` outside');
   push('  `always_on | model_decision | glob | manual`, makes the host **discard the');
   push('  rule silently**. The emitter validates both and fails the build, so a rule');
@@ -343,7 +343,7 @@ export function renderAntigravityReport(report) {
   push('| `question` | `ask_question`, only where declared | three agents declare it; the others get no question tool |');
   push('| `commands/*.md` | not emitted | the host has skills and slash commands derived from them, not a command file slot |');
   push(
-    '| Zeus-only `zeus-*` instructions folded into Zeus\'s own prompt (Codex, zcode) | five extra flat `agent-zeus-*.md` rules | Zeus\'s rule body plus those five is past the 24,000-byte ceiling of a rule file, so inlining them would be truncated. They stay scoped as separate `model_decision` rules |',
+    '| Agent-scoped instructions folded into their agents\' prompts (Codex, zcode) | one extra flat `agent-<instruction>.md` rule each | Zeus\'s rule body plus its five scoped files is past the 24,000-byte ceiling of a rule file, so inlining them would be truncated. They stay scoped as separate `model_decision` rules naming their agents |',
   );
   push();
 
@@ -483,8 +483,8 @@ export function renderAntigravityReport(report) {
   push('1. Gere o bundle e rode `./setup.sh` (ou `setup.cmd`) uma vez — o placeholder');
   push('   `${PANTHEON_BUNDLE_ROOT}` só é resolvido ali.');
   push('2. Abra o workspace gerado no Antigravity 2.32.2.');
-  push('3. No painel de customizações, confira as **' + report.rules.length + ' rules** (`agent-*.md`: ' + report.rules.filter((rule) => !rule.zeusScoped).length + ' de');
-  push('   agentes + ' + report.rules.filter((rule) => rule.zeusScoped).length + ' `agent-zeus-*`) e os **' + report.agents.length + ' agentes**.');
+  push('3. No painel de customizações, confira as **' + report.rules.length + ' rules** (`agent-*.md`: ' + report.rules.filter((rule) => !rule.scoped).length + ' de');
+  push('   agentes + ' + report.rules.filter((rule) => rule.scoped).length + ' de instruções com escopo) e os **' + report.agents.length + ' agentes**.');
   push('4. Invoque um subagente **por nome** (por exemplo `hermes`) e confirme que ele');
   push('   responde com a persona esperada.');
   push('5. Confirme que o seletor de agente primário lista **' + report.agents.filter((agent) => agent.mainAgent).length + ' nomes** (`zeus` + os ' + (report.agents.filter((agent) => agent.mainAgent).length - 1) + '');

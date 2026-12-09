@@ -39,8 +39,8 @@
  * @module emit/antigravity
  */
 
+import { orphanInstructions, scopedInstructions, sharedInstructions } from '../ir/instruction-scope.mjs';
 import {
-  AGENT_SCOPED_PREFIX,
   ANTIGRAVITY_AGENTS_MD,
   ANTIGRAVITY_AGENT_DIR,
   ANTIGRAVITY_ALWAYS_ON_TOKEN_BUDGET,
@@ -80,7 +80,7 @@ import { renderAntigravityReport } from './antigravity-report.mjs';
  * @property {number} bytes
  * @property {number} headroomBytes
  * @property {string} description
- * @property {boolean} zeusScoped
+ * @property {boolean} scoped
  */
 
 /**
@@ -250,9 +250,10 @@ export function buildAntigravity(bundle, options) {
   /** @type {Map<string, string>} */
   const files = new Map();
 
-  const shared = bundle.instructions.filter((instruction) => !instruction.file.startsWith(AGENT_SCOPED_PREFIX));
-  const scoped = bundle.instructions.filter((instruction) => instruction.file.startsWith(AGENT_SCOPED_PREFIX));
-  const hasZeus = bundle.agents.some(({ id }) => id === 'zeus');
+  const shared = sharedInstructions(bundle.instructions);
+  const agentIds = bundle.agents.map(({ id }) => id);
+  const orphans = orphanInstructions(bundle.instructions, agentIds);
+  const scoped = scopedInstructions(bundle.instructions).filter((instruction) => !orphans.includes(instruction));
   const availableSkills = new Set(bundle.skills.map(({ ir }) => ir.id));
   const includeMcp = bundle.mcp.servers.length > 0;
 
@@ -301,7 +302,7 @@ export function buildAntigravity(bundle, options) {
 
   files.set(ANTIGRAVITY_AGENTS_MD, agentsMd);
 
-  // 1. Rules layer: one model_decision rule per agent, plus the zeus-scoped ones.
+  // 1. Rules layer: one model_decision rule per agent, plus one per agent-scoped instruction.
   for (const { id, ir } of bundle.agents) {
     const relPath = `${ANTIGRAVITY_RULE_DIR}/${ANTIGRAVITY_RULE_PREFIX}${id}.md`;
     const { text, rewrites, mentions } = rewriteBody(ir.body, ir.bodyStartLine, relPath);
@@ -315,19 +316,21 @@ export function buildAntigravity(bundle, options) {
       bytes: size,
       headroomBytes: ANTIGRAVITY_RULE_MAX_BYTES - size,
       description: ir.description,
-      zeusScoped: false,
+      scoped: false,
     });
     report.rewrites.push(...rewrites);
     report.mentions.push(...mentions);
   }
 
-  // Zeus-only instructions travel as their own rules, and only when the bundle
-  // actually carries zeus: an orphan scoped rule would apply to every session.
-  if (hasZeus) {
+  // Agent-scoped instructions travel as their own rules, and only when the bundle
+  // carries one of their agents: an orphan scoped rule would apply to every session.
+  {
     for (const instruction of scoped) {
       const slug = instructionId(instruction.file);
       const relPath = `${ANTIGRAVITY_RULE_DIR}/${ANTIGRAVITY_RULE_PREFIX}${slug}.md`;
-      const description = instruction.description !== '' ? instruction.description : instruction.title;
+      const base = instruction.description !== '' ? instruction.description : instruction.title;
+      const receivers = instruction.agents.filter((agent) => agentIds.includes(agent));
+      const description = `${base} (for ${receivers.join(', ')})`;
       const content = renderRuleFile({
         label: `${slug} (${relPath})`,
         description,
@@ -342,7 +345,8 @@ export function buildAntigravity(bundle, options) {
         bytes: size,
         headroomBytes: ANTIGRAVITY_RULE_MAX_BYTES - size,
         description,
-        zeusScoped: true,
+        scoped: true,
+        agents: receivers,
       });
     }
   }
@@ -452,9 +456,9 @@ export function buildAntigravity(bundle, options) {
 
   /** @type {string[]} */
   const warnings = [];
-  if (!hasZeus) {
+  if (orphans.length > 0) {
     warnings.push(
-      `warning: zeus is not part of this bundle, so the ${scoped.length} zeus-* instruction files were not emitted anywhere`,
+      `warning: no agent of this bundle receives ${orphans.map((instruction) => instruction.file).join(', ')}, so those instruction files were not emitted anywhere`,
     );
   }
   if (!includeMcp) {

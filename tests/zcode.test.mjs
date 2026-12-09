@@ -9,6 +9,7 @@
  * host has no project-scope agent directory.
  */
 
+import { scopedInstructions, sharedInstructions } from '../src/ir/instruction-scope.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -80,9 +81,9 @@ function splitFrontmatter(markdown) {
 test('AGENTS.md carries the six shared blocks and nothing else', () => {
   const content = artifact(ZCODE_AGENTS_MD);
   const instructions = /** @type {import('../src/ir/build.mjs').IrBundle} */ (bundle).instructions;
-  const shared = instructions.filter((instruction) => !instruction.file.startsWith('zeus-'));
+  const shared = sharedInstructions(instructions);
 
-  assert.equal(shared.length, 6);
+  assert.equal(shared.length, 5);
   assert.equal(content.startsWith(`## ${instructionId(shared[0].file)}\n`), true, 'first block is a shared instruction');
   assert.equal(content.startsWith('## '), true, 'no frontmatter fence: AGENTS.md starts with a heading');
 
@@ -104,7 +105,7 @@ test('AGENTS.md carries the six shared blocks and nothing else', () => {
   const reported = real().report.agentsMd;
   assert.equal(reported.chars, content.length, 'the report measures the emitted file');
   assert.equal(reported.tokens, Math.round(content.length / 4), 'tokens are chars / 4, rounded once');
-  assert.equal(reported.shared.length, 6);
+  assert.equal(reported.shared.length, 5);
 });
 
 test('every persona is an agents/<name>.md with camelCase name and description', () => {
@@ -161,35 +162,24 @@ test('the tools allowlist uses only the verified zcode tool names', () => {
   assert.deepEqual(String(apollo.data.tools).split(', '), ['Read', 'Grep', 'Glob', 'WebFetch'], 'read-only scout loses write and shell');
 });
 
-test('the zeus-* instruction files live only inside agents/zeus.md', () => {
-  const scoped = /** @type {import('../src/ir/build.mjs').IrBundle} */ (bundle).instructions.filter((instruction) =>
-    instruction.file.startsWith('zeus-'),
-  );
-  assert.equal(scoped.length, 5);
+test('scoped instruction files live only inside the agents they name', () => {
+  const scoped = scopedInstructions(/** @type {import('../src/ir/build.mjs').IrBundle} */ (bundle).instructions);
+  assert.equal(scoped.length, 7);
 
   const agentsMd = artifact(ZCODE_AGENTS_MD);
   for (const instruction of scoped) {
     assert.doesNotMatch(agentsMd, new RegExp(`^## ${instructionId(instruction.file)}$`, 'm'), `${instruction.file}: not in AGENTS.md`);
   }
-
-  const zeus = artifact(`${ZCODE_AGENT_DIR}/zeus.md`);
-  for (const instruction of scoped) {
-    assert.ok(zeus.includes(`## ${instructionId(instruction.file)}\n`), `${instruction.file}: heading in zeus.md`);
-    assert.ok(zeus.includes(instruction.body.trimEnd()), `${instruction.file}: body in zeus.md`);
-  }
-
   for (const id of AGENT_IDS) {
-    if (id === 'zeus') continue;
-    const other = artifact(`${ZCODE_AGENT_DIR}/${id}.md`);
+    const file = artifact(`${ZCODE_AGENT_DIR}/${id}.md`);
     for (const instruction of scoped) {
-      assert.ok(
-        !other.includes(instruction.body.trimEnd().slice(0, 60)),
-        `${id}: must not carry ${instruction.file}`,
-      );
+      const expected = instruction.agents.includes(id);
+      assert.equal(file.includes(`## ${instructionId(instruction.file)}\n`), expected, `${id} / ${instruction.file}: heading`);
+      if (expected) assert.ok(file.includes(instruction.body.trimEnd()), `${id} / ${instruction.file}: body`);
     }
   }
   const zeusEntry = real().report.agents.find((agent) => agent.id === 'zeus');
-  assert.equal(zeusEntry?.zeusInstructions, 5);
+  assert.equal(zeusEntry?.scopedInstructions, scoped.filter((instruction) => instruction.agents.includes('zeus')).length);
 });
 
 test('renderZcodeAgentsMd and renderAgentFile are deterministic', () => {
@@ -590,20 +580,20 @@ test('the CLI writes the zcode tree, is idempotent and --check follows an artifa
   assert.equal(run(['--source', sourceDir, '--out', out, '--target', 'zcode', '--check']).exitCode, 0);
 });
 
-test('--agents narrows the agent files, keeps the shared blocks and the zeus scope', () => {
+test('--agents narrows the agent files, keeps the shared blocks and the agent scope', () => {
   requireRealSource();
   const subset = buildZcode(buildIr(sourceDir, { agents: ['zeus', 'apollo'] }), { guard: readZcodeGuardAssets() });
   const agentFiles = [...subset.files.keys()].filter((relPath) => relPath.startsWith(`${ZCODE_AGENT_DIR}/`));
   assert.deepEqual(agentFiles.sort(), [`${ZCODE_AGENT_DIR}/apollo.md`, `${ZCODE_AGENT_DIR}/zeus.md`]);
   const agentsMd = /** @type {string} */ (subset.files.get(ZCODE_AGENTS_MD));
   assert.equal(agentsMd.includes('apollo'), false, 'the shared file never carries a persona');
-  assert.equal(subset.report.agentsMd.shared.length, 6, 'shared instructions are not agent-filtered');
+  assert.equal(subset.report.agentsMd.shared.length, 5, 'shared instructions are not agent-filtered');
   assert.equal(subset.report.agents.length, 2);
 
   const withoutZeus = buildZcode(buildIr(sourceDir, { agents: ['hermes'] }), { guard: readZcodeGuardAssets() });
   const zeusFile = /** @type {string} */ (withoutZeus.files.get(`${ZCODE_AGENT_DIR}/hermes.md`));
-  assert.doesNotMatch(zeusFile, /^## zeus-/m, 'only zeus.md carries the zeus-* blocks');
-  assert.match(withoutZeus.reportText, /was not part of this bundle/);
+  assert.doesNotMatch(zeusFile, /^## zeus-anti-stall$/m, 'zeus rules stay with zeus');
+  assert.match(zeusFile, /^## backend-standards$/m, 'hermes keeps its own scoped rules');
 });
 
 test('a source without src/mcp/ emits a hook-only config, the shared installer and a warning', () => {

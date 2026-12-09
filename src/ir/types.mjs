@@ -41,6 +41,8 @@
  * @property {string} body          markdown body, frontmatter removed
  * @property {number} bodyStartLine 1-based line number of the first body line
  * @property {string[]} unknownKeys unknown top-level frontmatter keys
+ * @property {string|null} suggestedModel source `suggested_model` (an OpenCode model ref), never mapped
+ * @property {{writeScope: string[], allowedShellPatterns: string[]}|null} scopes source `scopes`
  */
 
 /**

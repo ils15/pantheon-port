@@ -304,9 +304,9 @@ export const GLOBAL_ENFORCEMENT = Object.freeze({
 /**
  * Per-agent rule status reported in `PORTABILITY.md`.
  *
- * These four rules exist as emitted hook logic, so they are `instrumented`:
- * the hook discriminates the agent only when a binding arrives — `agent_type`
- * in the payload and never observed in a real session, or an explicit
+ * These rules exist as emitted hook logic, so they are `instrumented`: the
+ * hook discriminates the agent only when a binding arrives — `agent_type` in
+ * the payload (sent by Claude Code, checked live by `npm run probe:claude`), or an explicit
  * `PANTHEON_GUARD_AGENT`/`--agent` in the Codex adapter. Without one it fails
  * open and the status is `prose-only`.
  *

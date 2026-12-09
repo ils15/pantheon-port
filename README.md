@@ -665,3 +665,11 @@ reach a generated bundle. `--check` uses the narrow reader in
 - The Codex guard is only as strong as its binding: `PreToolUse` carries no agent
   identity, so `PANTHEON_GUARD_AGENT`/`--agent` is what makes the per-agent rules
   fire. Unbound, the hook fails open and the restrictions are prose.
+
+## Probe ao vivo do guard (Claude Code)
+
+`npm run probe:claude` abre uma sessão real do Claude Code (`claude -p`) num
+projeto temporário, com apenas o persona `iris` e o guard emitido, e verifica
+duas coisas: que o host envia `agent_type` no `PreToolUse` e que o guard bloqueia
+um comando que o agente não pode rodar. Gasta tokens do modelo e exige `claude`
+no `PATH`. Não toca em `~/.claude`. A saída é `PASS`/`FAIL` com exit 0/1.

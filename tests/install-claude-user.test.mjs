@@ -97,7 +97,8 @@ test('imports only the shared instructions and keeps the rest of CLAUDE.md', () 
   const text = fs.readFileSync(claudeMd, 'utf8');
   assert.match(text, /^# Mine\n\nKeep this line\.\n\n<!-- pantheon-port:begin -->\n@.+PANTHEON-SHARED\.md\n<!-- pantheon-port:end -->\n$/);
   const shared = fs.readFileSync(path.join(home, '.claude', 'pantheon', 'PANTHEON-SHARED.md'), 'utf8');
-  assert.doesNotMatch(shared, /zeus-(anti-stall|communication-rules|council-synthesis|memory-operations|timeout-retry)/);
+  assert.doesNotMatch(shared, /zeus-(anti-stall|council-synthesis|memory-operations|timeout-retry)|backend-standards|frontend-standards/);
+  assert.match(shared, /zeus-communication-rules/, 'selector-less instructions stay shared');
   assert.match(shared, /yagni/i);
 
   assert.equal(install().status, 0);

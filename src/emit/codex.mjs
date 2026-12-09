@@ -24,8 +24,8 @@
  * @module emit/codex
  */
 
+import { instructionsFor, scopedInstructions, sharedInstructions } from '../ir/instruction-scope.mjs';
 import {
-  AGENT_SCOPED_PREFIX,
   CODEX_AGENTS_MD,
   CODEX_AGENTS_MD_MAX_BYTES,
   CODEX_AGENT_DIR,
@@ -74,23 +74,7 @@ function bytes(text) {
   return Buffer.byteLength(text, 'utf8');
 }
 
-/**
- * The shared half of the instruction set: everything that is not agent-scoped.
- *
- * @param {{file: string, title: string, body: string}[]} instructions
- * @returns {{file: string, title: string, body: string}[]}
- */
-export function sharedInstructions(instructions) {
-  return instructions.filter((instruction) => !instruction.file.startsWith(AGENT_SCOPED_PREFIX));
-}
-
-/**
- * @param {{file: string, title: string, body: string}[]} instructions
- * @returns {{file: string, title: string, body: string}[]}
- */
-export function scopedInstructions(instructions) {
-  return instructions.filter((instruction) => instruction.file.startsWith(AGENT_SCOPED_PREFIX));
-}
+export { scopedInstructions, sharedInstructions };
 
 /**
  * `AGENTS.md`: only the shared instruction bodies, one `##` block per file, in
@@ -107,13 +91,13 @@ export function renderAgentsMd(instructions) {
 }
 
 /**
- * The Zeus-only instruction files, appended to Zeus's `developer_instructions`
- * with a heading each. No other agent receives them.
+ * The instruction files scoped to one agent (`agents:` in their frontmatter),
+ * appended to that agent's `developer_instructions` with a heading each.
  *
  * @param {{file: string, title: string, body: string}[]} instructions already filtered to the scoped set
  * @returns {string}
  */
-export function renderZeusInstructions(instructions) {
+export function renderScopedInstructions(instructions) {
   if (instructions.length === 0) return '';
   const blocks = instructions.map(
     (instruction) => `## ${instructionId(instruction.file)}\n\n${instruction.body.trimEnd()}\n`,
@@ -121,10 +105,10 @@ export function renderZeusInstructions(instructions) {
   return [
     '---',
     '',
-    '# Zeus-only instructions',
+    '# Agent-scoped instructions',
     '',
-    'The files below are scoped to Zeus in the source pack (`zeus-*`). They are',
-    'deliberately absent from `AGENTS.md`, which is shared by every agent.',
+    'The files below are scoped to this agent in the source pack (`agents:` in their',
+    'frontmatter). They are deliberately absent from `AGENTS.md`, which every agent shares.',
     '',
     ...blocks,
   ].join('\n');
@@ -156,7 +140,7 @@ export function buildCodex(bundle, options) {
 
   /** @type {Map<string, string>} */
   const files = new Map();
-  const zeus = scopedInstructions(bundle.instructions);
+  const scoped = scopedInstructions(bundle.instructions);
   const shared = sharedInstructions(bundle.instructions);
 
   /** @type {CodexReport} */
@@ -167,7 +151,7 @@ export function buildCodex(bundle, options) {
       maxBytes: CODEX_AGENTS_MD_MAX_BYTES,
       overLimit: false,
       shared: shared.map((instruction) => ({ file: instruction.file, bytes: bytes(instruction.body) })),
-      scoped: zeus.map((instruction) => ({ file: instruction.file, bytes: bytes(instruction.body) })),
+      scoped: scoped.map((instruction) => ({ file: instruction.file, agents: instruction.agents, bytes: bytes(instruction.body) })),
     },
     agents: [],
     skills: [],
@@ -182,7 +166,8 @@ export function buildCodex(bundle, options) {
 
     let body = trimLeadingBlank(text);
     if (!body.endsWith('\n')) body = `${body}\n`;
-    const appended = id === 'zeus' ? renderZeusInstructions(zeus) : '';
+    const own = instructionsFor(id, bundle.instructions);
+    const appended = renderScopedInstructions(own);
     if (appended !== '') body = `${body}\n${appended}`;
 
     const content = toToml({
@@ -200,7 +185,7 @@ export function buildCodex(bundle, options) {
     report.agents.push({
       id,
       bytes: bytes(content),
-      zeusInstructions: appended === '' ? 0 : zeus.length,
+      scopedInstructions: own.length,
       shellToolDisabled: ir.capabilities.execShell === false,
     });
     report.rewrites.push(...rewrites);

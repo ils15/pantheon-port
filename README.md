@@ -74,7 +74,7 @@ versionado — está em `## Usage` logo abaixo.
 ## Usage
 
 ```sh
-git clone --depth 1 https://github.com/ils15/pantheon-opencode .sources/pantheon-opencode
+git clone --depth 1 --branch v2.5.1 https://github.com/ils15/pantheon-opencode .sources/pantheon-opencode
 npm install
 
 node bin/port.mjs --source .sources/pantheon-opencode --out dist/claude-code
@@ -130,7 +130,7 @@ node ~/.local/share/pantheon-port/claude-code/install/setup.mjs --install-claude
 
 O instalador cria o venv do MCP e copia para `~/.claude` os agentes (com o hook
 do guard apontando para `~/.claude/hooks/`), o guard, as skills e os comandos.
-Ele importa `PANTHEON-SHARED.md` no `~/.claude/CLAUDE.md` sem as regras `zeus-*`
+Ele importa `PANTHEON-SHARED.md` no `~/.claude/CLAUDE.md` só com as instruções compartilhadas (sem as de escopo de agente, como as do Zeus)
 e registra `pantheon-memory` e `pantheon-resources` com
 `claude mcp add-json --scope user`. Todo arquivo substituído fica como `.bak`.
 Para desfazer o import, apague o bloco `pantheon-port:begin`/`end` do `CLAUDE.md`.
@@ -350,7 +350,7 @@ no target enforces the matrix.
 
 ### `CLAUDE.md`
 
-The 11 instruction files concatenated in alphabetical order, each under a heading
+The shared instruction files (`agents: ["*"]` or no selector) concatenated in alphabetical order, each under a heading
 derived from its frontmatter `name` (fallback: file name), with the source path
 kept as an HTML comment.
 
@@ -464,7 +464,7 @@ the prompt is per agent.
 |---|---|---|
 | `.codex/agents/<id>.toml` | `name`, `description`, `developer_instructions` only | a custom agent cannot set `sandbox_mode`, `approval_policy`, `model_provider` or `mcp_servers`; emitting them would be invalid or ignored |
 | `AGENTS.md` | plain markdown, no frontmatter, one `##` block per **shared** instruction file | Codex concatenates the chain and truncates past `project_doc_max_bytes` |
-| `zeus.toml` | the same body **plus** the five `zeus-*` instruction files | they are agent-scoped in the source; `AGENTS.md` is shared by everyone |
+| `<agent>.toml` | the same body **plus** the instruction files whose `agents:` names that agent | they are agent-scoped in the source; `AGENTS.md` is shared by everyone |
 | `.agents/skills/<id>/SKILL.md` (+ `references/`) | copied verbatim | same path and format as the source pack |
 | `.codex/config.toml` | `[mcp_servers.<name>]` with `command`, `args`, `env` | stdio is inferred: no `type`, no `cwd` |
 | `.codex/hooks.json` | one `PreToolUse` group, matcher `Bash\|apply_patch\|Edit\|Write` | writes and shell are the only decisions the guard makes |
@@ -524,7 +524,7 @@ concatenated global-then-workspace, with no directory merge, no `@import` and no
 
 | Artefact | Shape | Why |
 |---|---|---|
-| `agents/<id>.md` | `name`, `description` and `tools` frontmatter, then the body; `zeus.md` additionally carries the five `zeus-*` blocks | the only per-agent shape the host reads; `model`/`thoughtLevel` are not emitted because the source declares neither |
+| `agents/<id>.md` | `name`, `description` and `tools` frontmatter, then the body; each file additionally carries the instruction blocks whose `agents:` names that agent | the only per-agent shape the host reads; `model`/`thoughtLevel` are not emitted because the source declares neither |
 | `AGENTS.md` | the 6 shared instruction blocks, nothing else | injected into every session, so a persona in it would be paid for by all fourteen |
 | `.agents/skills/<id>/SKILL.md` (+ `references/`) | copied verbatim | `.agents/skills/` is a documented compatibility root; `.zcode/skills/` is **not** also written, so no skill is installed twice |
 | `.zcode/config.json` | `mcp.servers` (two stdio servers, no `type`) + `hooks` (`enabled` + `events.PreToolUse`) | the native config; JSON without comments, built as an object and serialised — never concatenated |
@@ -579,7 +579,7 @@ verified against `antigravity.google/docs/rules`, `/docs/subagents`, `/docs/skil
 | `AGENTS.md` | the 6 shared instruction blocks, nothing else, no frontmatter | the host reads the whole file as markdown and keeps it `always_on`; a persona here would be paid for by every task |
 | `.agents/agents/<id>.md` | 8 custom agents: `name`, `description`, `model: inherit`, `commandExecutionPolicy`, `tools[]`, `skills[]`, `mainAgent`, `subagent`, then the body | the only target whose agent artefact **declares** a per-specialist restriction: `tools[]` is a declared allowlist. Whether the host applies it is **`declared-unverified`** until observed in the app — see §"Como provar" in `PORTABILITY.md`. `mcpServers` is not emitted (D4: no published inner shape) |
 | `.agents/rules/agent-<id>.md` | `trigger: model_decision` + `description` (the agent's source description verbatim), then the body after the rewrite table | progressive disclosure: the body is pulled in only when the description matches the task |
-| `.agents/rules/agent-zeus-<slug>.md` | one flat rule per `zeus-*` instruction, same frontmatter shape, description from the instruction's own frontmatter | Zeus's body (15,103 B) plus the five `zeus-*` bodies (24,162 B) is 39,265 B — past the 24,000-byte per-file limit. Separate rules keep them scoped without cutting a prompt |
+| `.agents/rules/agent-<instruction>.md` | one flat rule per agent-scoped instruction, same frontmatter shape, description from the instruction's own frontmatter plus the agents it is for | Zeus's body (15,103 B) plus the five `zeus-*` bodies (24,162 B) is 39,265 B — past the 24,000-byte per-file limit. Separate rules keep them scoped without cutting a prompt |
 | `.agents/skills/<name>/SKILL.md` (+ `references/`) | the 26 skills byte for byte, one level deep | the documented workspace skill root; `SKILL.md` frontmatter stays `name` + `description` |
 | `.agents/mcp_config.json` | root `mcpServers`, two stdio servers, `${PANTHEON_BUNDLE_ROOT}` placeholder | one config source for the workflow; `install/setup.mjs` resolves it |
 | `.agents/hooks.json` + `.agents/hooks/*.mjs` | one `PreToolUse` hook, matcher covering `run_command` and the three write tools | global policy only — the payload carries no agent identity |
@@ -663,9 +663,9 @@ npm run test:quick    # node --test tests/*.test.mjs
 | `tests/cline.test.mjs` | rule per agent (markdown, no frontmatter, prepend line), body preservation, workflows, skills outside the rules tree, measured context table and 60k warning, `--agents`, the IR-only import guard (and a check that the guard is not vacuous), CLI write/idempotency/drift |
 | `tests/toml.test.mjs` | TOML writer: insertion order, nested tables, arrays of tables, literal/basic multi-line bodies (`'''` fallback, trailing quote), CRLF and control chars, idempotency, 15 KiB body, loud failure on unsupported values — every case parsed back with `smol-toml` |
 | `tests/installer.test.mjs` | `--platform win32 --print` (`Scripts/python.exe`, `USERPROFILE`), POSIX `bin/python3` + `homedir`, Python discovery order and `PANTHEON_PYTHON` precedence, no-interpreter failure, no-MCP bundle, `--print`/`--dry-run` write nothing, `--install-mcp` merge/backup/idempotency in a temp home, all six placeholder files on both platforms, wrapper contents |
-| `tests/codex.test.mjs` | one TOML per agent with three fields and no policy key, rewritten-body preservation, `zeus-*` only in `zeus.toml`, `AGENTS.md` contents and byte measurement, skills, `config.toml`/`hooks.json` shape, hook assets (core copied, no rule duplication), adapter self-test in the bundle, `setup.sh --print`, structural `--check` acceptance and each defect, `--agents`, edge source without `src/mcp/`, IR-only import guard |
-| `tests/antigravity.test.mjs` | `AGENTS.md` with no frontmatter and the six shared blocks only, one flat `model_decision` rule per agent with the IR description, `zeus-*` as their own rules and never inlined, no nested rule or `rules.json`, 8 agents with exactly the documented frontmatter keys, `tools[]` as the capability mapping and never permission vocabulary, an out-of-list tool failing the build, `commandExecutionPolicy` `off`/`sandbox`, per-agent `skills[]` filtered to shipped ids as documented paths, the 25-skill tree, `mcp_config.json` and `hooks.json` shape, the guard self-test in the bundle plus stdout-JSON/exit-0 contract, `setup.sh --print`/`--dry-run`, structural `--check` acceptance and each defect, invalid trigger / empty description / oversize rule / oversize `AGENTS.md` each failing the build, measured limits and the status vocabulary, `--agents`, edge source without `src/mcp/`, IR-only import guard (and a non-vacuous guard), CLI write/idempotency/drift |
-| `tests/zcode.test.mjs` | one `agents/<id>.md` per persona with camelCase `name`/`description`/`tools` and a closed tool-name allowlist, body preservation through the rewrite table, `AGENTS.md` holding the six shared blocks only and staying under 20 000 bytes, `zeus-*` inside `zeus.md` only, measured chars/tokens, skills under the compatibility root with no duplicate root, JSON config shape (MCP + one `PreToolUse` process hook, no comment marker), command frontmatter without `agent:` or an invented `argument-hint`, hook assets (core copied, no rule duplication), adapter self-test in the bundle, `setup.sh --print` / `--dry-run` / `--install-agents` (no home write without the flag, `.bak` on overwrite) and the escaped quote in a hostile path, structural `--check` acceptance and each defect plus agent-file drift, `--agents`, hook-only config for a source without `src/mcp/`, IR-only import guard |
+| `tests/codex.test.mjs` | one TOML per agent with three fields and no policy key, rewritten-body preservation, agent-scoped instructions only in their agents' TOML, `AGENTS.md` contents and byte measurement, skills, `config.toml`/`hooks.json` shape, hook assets (core copied, no rule duplication), adapter self-test in the bundle, `setup.sh --print`, structural `--check` acceptance and each defect, `--agents`, edge source without `src/mcp/`, IR-only import guard |
+| `tests/antigravity.test.mjs` | `AGENTS.md` with no frontmatter and the shared blocks only, one flat `model_decision` rule per agent with the IR description, agent-scoped instructions as their own rules and never inlined, no nested rule or `rules.json`, 8 agents with exactly the documented frontmatter keys, `tools[]` as the capability mapping and never permission vocabulary, an out-of-list tool failing the build, `commandExecutionPolicy` `off`/`sandbox`, per-agent `skills[]` filtered to shipped ids as documented paths, the 25-skill tree, `mcp_config.json` and `hooks.json` shape, the guard self-test in the bundle plus stdout-JSON/exit-0 contract, `setup.sh --print`/`--dry-run`, structural `--check` acceptance and each defect, invalid trigger / empty description / oversize rule / oversize `AGENTS.md` each failing the build, measured limits and the status vocabulary, `--agents`, edge source without `src/mcp/`, IR-only import guard (and a non-vacuous guard), CLI write/idempotency/drift |
+| `tests/zcode.test.mjs` | one `agents/<id>.md` per persona with camelCase `name`/`description`/`tools` and a closed tool-name allowlist, body preservation through the rewrite table, `AGENTS.md` holding the shared blocks only and staying under 20 000 bytes, agent-scoped blocks only inside the agents they name, measured chars/tokens, skills under the compatibility root with no duplicate root, JSON config shape (MCP + one `PreToolUse` process hook, no comment marker), command frontmatter without `agent:` or an invented `argument-hint`, hook assets (core copied, no rule duplication), adapter self-test in the bundle, `setup.sh --print` / `--dry-run` / `--install-agents` (no home write without the flag, `.bak` on overwrite) and the escaped quote in a hostile path, structural `--check` acceptance and each defect plus agent-file drift, `--agents`, hook-only config for a source without `src/mcp/`, IR-only import guard |
 
 The real-pack tests read `.sources/pantheon-opencode` (gitignored, read-only
 fixture). Synthetic edge cases live in `tests/fixtures/edge-source/` and never

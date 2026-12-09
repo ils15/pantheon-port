@@ -5,6 +5,7 @@
  * global guard adapter, the bootstrap and the IR-only architectural boundary.
  */
 
+import { scopedInstructions, sharedInstructions } from '../src/ir/instruction-scope.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -142,7 +143,7 @@ function syntheticAgent(ir, description) {
   return { ...ir, description };
 }
 
-test('AGENTS.md carries the six shared instructions, no frontmatter and no persona', () => {
+test('AGENTS.md carries the shared instructions, no frontmatter and no persona', () => {
   const { files, report } = real();
   const agentsMd = artifact(ANTIGRAVITY_AGENTS_MD);
 
@@ -150,22 +151,20 @@ test('AGENTS.md carries the six shared instructions, no frontmatter and no perso
   assert.equal(doc.hasFrontmatter, false, 'AGENTS.md carries no frontmatter');
   assert.ok(!agentsMd.startsWith('---'), 'no YAML fence');
 
-  const shared = /** @type {import('../src/ir/build.mjs').IrBundle} */ (bundle).instructions.filter(
-    (instruction) => !instruction.file.startsWith('zeus-'),
-  );
-  assert.equal(shared.length, 6);
+  const shared = sharedInstructions(/** @type {import('../src/ir/build.mjs').IrBundle} */ (bundle).instructions);
+  assert.equal(shared.length, 5);
   const expected = shared
     .map((instruction) => `## ${instructionId(instruction.file)}\n\n${instruction.body.trimEnd()}\n`)
     .join('\n');
-  assert.equal(agentsMd, expected, 'the six blocks, in reader order, and nothing else');
+  assert.equal(agentsMd, expected, 'the shared blocks, in reader order, and nothing else');
   assert.equal(renderAgentsMd(shared), agentsMd, 'the renderer is the one the build uses');
-  assert.equal(report.agentsMd.shared.length, 6);
+  assert.equal(report.agentsMd.shared.length, 5);
 
   for (const instruction of shared) {
     assert.ok(agentsMd.includes(instruction.body.trimEnd()), `${instruction.file}: body is preserved`);
   }
   for (const agent of AGENT_IDS) {
-    assert.ok(!new RegExp(`^## .*\\b${agent}\\b`, 'm').test(agentsMd), `${agent}: no persona section in AGENTS.md`);
+    assert.ok(!new RegExp(`^## .*\\b${agent}\\b(?!-)`, 'm').test(agentsMd), `${agent}: no persona section in AGENTS.md`);
   }
   assert.ok(bytes(agentsMd) <= ANTIGRAVITY_RULE_MAX_BYTES, 'AGENTS.md fits the per-file limit');
   assert.ok(agentsMd.endsWith('\n'));
@@ -187,11 +186,11 @@ test('one flat model_decision rule per agent, description taken from the IR', ()
     assert.deepEqual(Object.keys(doc.data), ['trigger', 'description'], `${id}: no invented key`);
   }
 
-  const agentRules = report.rules.filter((rule) => !rule.zeusScoped);
+  const agentRules = report.rules.filter((rule) => !rule.scoped);
   assert.equal(agentRules.length, 8);
   assert.deepEqual(agentRules.map((rule) => rule.label).sort(), [...AGENT_IDS].sort());
   assert.ok(agentFiles.includes(`${ANTIGRAVITY_RULE_DIR}/agent-zeus.md`));
-  assert.equal(report.rules.length, 13);
+  assert.equal(report.rules.length, 15, '8 agent rules + 7 agent-scoped instruction rules');
 });
 
 test('rule and agent bodies are the source body after the shared rewrite table', () => {
@@ -210,14 +209,10 @@ test('rule and agent bodies are the source body after the shared rewrite table',
   }
 });
 
-test('the zeus-* instructions travel as their own rules, never inside Zeus', () => {
+test('agent-scoped instructions travel as their own rules, never inside an agent', () => {
   const { files, report } = real();
-  const zeusRule = artifact(`${ANTIGRAVITY_RULE_DIR}/agent-zeus.md`);
-  const zeusAgent = artifact(`${ANTIGRAVITY_AGENT_DIR}/zeus.md`);
-  const scoped = /** @type {import('../src/ir/build.mjs').IrBundle} */ (bundle).instructions.filter((instruction) =>
-    instruction.file.startsWith('zeus-'),
-  );
-  assert.equal(scoped.length, 5);
+  const scoped = scopedInstructions(/** @type {import('../src/ir/build.mjs').IrBundle} */ (bundle).instructions);
+  assert.equal(scoped.length, 7);
 
   for (const instruction of scoped) {
     const slug = instructionId(instruction.file);
@@ -226,15 +221,20 @@ test('the zeus-* instructions travel as their own rules, never inside Zeus', () 
     const doc = parseDocument(content, relPath);
 
     assert.equal(doc.data.trigger, 'model_decision', `${slug}: trigger`);
-    assert.equal(doc.data.description, instruction.description, `${slug}: description from the instruction frontmatter`);
+    assert.equal(
+      doc.data.description,
+      `${instruction.description} (for ${instruction.agents.join(', ')})`,
+      `${slug}: description from the instruction frontmatter, plus its agents`,
+    );
     assert.equal(doc.body.replace(/^\n+/, '').trimEnd(), instruction.body.trimEnd(), `${slug}: body copied as written`);
-    assert.ok(!zeusRule.includes(instruction.body.trimEnd()), `${slug}: must not be inlined into agent-zeus.md`);
-    assert.ok(!zeusAgent.includes(instruction.body.trimEnd()), `${slug}: must not be inlined into the Zeus agent`);
-    assert.ok(!zeusAgent.includes(`## ${slug}`), `${slug}: no heading appended to the agent file`);
+    for (const id of instruction.agents) {
+      assert.ok(!artifact(`${ANTIGRAVITY_RULE_DIR}/agent-${id}.md`).includes(instruction.body.trimEnd()), `${slug}: not inlined into agent-${id}.md`);
+      assert.ok(!artifact(`${ANTIGRAVITY_AGENT_DIR}/${id}.md`).includes(`## ${slug}`), `${slug}: no heading appended to ${id}`);
+    }
   }
 
-  assert.equal(report.rules.filter((rule) => rule.zeusScoped).length, 5);
-  assert.ok(bytes(zeusRule) <= ANTIGRAVITY_RULE_MAX_BYTES);
+  assert.equal(report.rules.filter((rule) => rule.scoped).length, 7);
+  assert.ok(bytes(artifact(`${ANTIGRAVITY_RULE_DIR}/agent-zeus.md`)) <= ANTIGRAVITY_RULE_MAX_BYTES);
   assert.equal(files.has(`${ANTIGRAVITY_RULE_DIR}/agent-zeus-council-synthesis.md`), true);
 });
 
@@ -925,7 +925,7 @@ test('PORTABILITY.md states the agent layer, the global-only hook and the status
     assert.ok(reportText.includes(`\`${rule.relPath}\``), `${rule.relPath}: measured in the report`);
   }
   const measured = reportText.match(/^\| `\.agents\/rules\/agent-[^`]+\.md` \| (\d+) \| (\d+) \|$/gm) ?? [];
-  assert.equal(measured.length, 13, 'every rule has a size row');
+  assert.equal(measured.length, 15, 'every rule has a size row');
   for (const agent of report.agents) {
     assert.ok(reportText.includes(`| \`${agent.id}\` |`), `${agent.id}: in the per-agent matrix`);
   }
@@ -934,7 +934,7 @@ test('PORTABILITY.md states the agent layer, the global-only hook and the status
   assert.ok(report.layer.alwaysOnTokens < report.layer.tokenBudget, 'AGENTS.md fits the aggregate budget');
 });
 
-test('--agents narrows rules and agents, and drops the zeus-* rules with zeus', () => {
+test('--agents narrows rules and agents, and drops scoped rules no agent receives', () => {
   requireRealSource();
   const subset = buildAntigravity(buildIr(sourceDir, { agents: ['apollo'] }), {
     guard: readAntigravityGuardAssets(),
@@ -943,10 +943,10 @@ test('--agents narrows rules and agents, and drops the zeus-* rules with zeus', 
   const agents = [...subset.files.keys()].filter((relPath) => relPath.startsWith(`${ANTIGRAVITY_AGENT_DIR}/`));
   assert.deepEqual(rules, [`${ANTIGRAVITY_RULE_DIR}/agent-apollo.md`]);
   assert.deepEqual(agents, [`${ANTIGRAVITY_AGENT_DIR}/apollo.md`]);
-  assert.equal(subset.report.rules.filter((rule) => rule.zeusScoped).length, 0);
+  assert.equal(subset.report.rules.filter((rule) => rule.scoped).length, 0);
   assert.equal(subset.warnings.length, 1);
-  assert.match(subset.warnings[0], /zeus is not part of this bundle/);
-  assert.equal(subset.report.agentsMd.shared.length, 6, 'shared instructions are not agent-filtered');
+  assert.match(subset.warnings[0], /no agent of this bundle receives/);
+  assert.equal(subset.report.agentsMd.shared.length, 5, 'shared instructions are not agent-filtered');
   assert.equal(subset.report.skills.length, 26, 'skills are a catalogue, not an agent selection');
 });
 

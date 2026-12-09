@@ -178,6 +178,21 @@ export function normalizeMode(value) {
 }
 
 /**
+ * Source `scopes` (roster schema v2): the files an agent may write and the shell
+ * patterns it may run. Kept as data; `null` when the source declares none.
+ *
+ * @param {unknown} value
+ * @returns {{writeScope: string[], allowedShellPatterns: string[]}|null}
+ */
+function readScopes(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+  const list = (/** @type {unknown} */ entry) =>
+    Array.isArray(entry) ? entry.filter((item) => typeof item === 'string') : [];
+  const scopes = /** @type {Record<string, unknown>} */ (value);
+  return { writeScope: list(scopes.write_scope), allowedShellPatterns: list(scopes.allowed_shell_patterns) };
+}
+
+/**
  * Build the normalised IR for one agent document.
  *
  * @param {import('./frontmatter.mjs').FrontmatterDocument} doc
@@ -205,6 +220,8 @@ export function parseAgentDocument(doc, id) {
     body: doc.body,
     bodyStartLine: doc.bodyStartLine,
     unknownKeys,
+    suggestedModel: typeof data.suggested_model === 'string' ? data.suggested_model : null,
+    scopes: readScopes(data.scopes),
   };
 
   if (data.reasoning_effort !== undefined && data.reasoning_effort !== null) {

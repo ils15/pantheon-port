@@ -22,9 +22,11 @@ jobs:
           cache: npm
 
       # The port reads a read-only checkout of the public source pack.
-      # It is not vendored here, so CI clones it the same way a user does.
+      # It is not vendored here, so CI clones it the same way a user does,
+      # pinned to the source release this port version supports. The daily
+      # upstream workflow follows main instead, to report drift early.
       - name: Clone source pack
-        run: git clone --depth 1 --branch main https://github.com/ils15/pantheon-opencode .sources/pantheon-opencode
+        run: git clone --depth 1 --branch v2.5.1 https://github.com/ils15/pantheon-opencode .sources/pantheon-opencode
 
       - name: Install
         run: npm ci

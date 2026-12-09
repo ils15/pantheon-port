@@ -42,6 +42,8 @@ export const KNOWN_FRONTMATTER_KEYS = Object.freeze([
   'permission',
   'mcp_tools',
   'skills',
+  'suggested_model',
+  'scopes',
 ]);
 
 /**
@@ -538,8 +540,6 @@ export const CODEX_AGENTS_MD_MAX_BYTES = 32768;
  */
 export const CODEX_README_PATH = 'codex/README.md';
 
-/** Instruction files prefixed with this are scoped to one agent in the source pack. */
-export const AGENT_SCOPED_PREFIX = 'zeus-';
 
 /**
  * zcode layout. One markdown file per persona under `agents/`, installed at

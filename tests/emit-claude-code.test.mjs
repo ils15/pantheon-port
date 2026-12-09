@@ -2,6 +2,8 @@
  * S2 — Claude Code emitter.
  */
 
+import { scopedInstructions, sharedInstructions } from '../src/ir/instruction-scope.mjs';
+import { readInstructions } from '../src/parse/commands.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -106,7 +108,9 @@ test('every agent keeps its body, minus the table rewrites', () => {
       id,
     );
     const emitted = /** @type {string} */ (files.get(`.claude/agents/${id}.md`));
-    const body = emitted.slice(emitted.indexOf('\n---\n') + 5);
+    const afterFrontmatter = emitted.slice(emitted.indexOf('\n---\n') + 5);
+    const cut = afterFrontmatter.indexOf('\n---\n\n# Agent-scoped instructions\n');
+    const body = cut >= 0 ? afterFrontmatter.slice(0, cut) : afterFrontmatter;
 
     if (!rewritten.has(id)) {
       assert.equal(body, expected.body, `${id}: body preserved verbatim`);
@@ -162,20 +166,27 @@ test('commands drop the agent key and restate it in the body', () => {
   assert.ok(!focus.body.includes('agent: zeus'));
 });
 
-test('CLAUDE.md concatenates the 11 instructions in alphabetical order', () => {
+test('CLAUDE.md carries the shared instructions; each agent carries its scoped ones', () => {
   const { files } = real();
   const claudeMd = files.get('CLAUDE.md');
   assert.equal(typeof claudeMd, 'string');
 
+  const instructions = readInstructions(path.join(sourceDir, 'src', 'instructions'));
   const headings = [...claudeMd.matchAll(/<!-- source: src\/instructions\/(.+?) -->/g)].map((m) => m[1]);
-  assert.equal(headings.length, 11);
+  assert.deepEqual(headings, sharedInstructions(instructions).map((instruction) => instruction.file));
+  assert.equal(headings.length, 5);
   assert.deepEqual(headings, [...headings].sort());
 
-  const expectedFiles = fs
-    .readdirSync(path.join(sourceDir, 'src', 'instructions'))
-    .filter((file) => file.endsWith('.md'))
-    .sort();
-  assert.deepEqual(headings, expectedFiles);
+  for (const id of AGENT_IDS) {
+    const agent = files.get(`.claude/agents/${id}.md`);
+    for (const instruction of scopedInstructions(instructions)) {
+      assert.equal(
+        agent.includes(`<!-- source: src/instructions/${instruction.file} -->`),
+        instruction.agents.includes(id),
+        `${id} / ${instruction.file}`,
+      );
+    }
+  }
 });
 
 test('.mcp.json declares the two bundled servers as a resolved-later template', () => {

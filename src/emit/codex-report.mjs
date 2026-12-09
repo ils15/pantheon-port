@@ -69,7 +69,7 @@ export function renderCodexReport(report) {
   push('|---|---|');
   push(`| Agent definitions (\`.codex/agents/*.toml\`) | ${report.agents.length} |`);
   push(`| Shared instructions (\`AGENTS.md\`) | ${report.agentsMd.shared.length} files, ${report.agentsMd.bytes} bytes |`);
-  push(`| Zeus-only instructions (inside \`zeus.toml\`) | ${report.agentsMd.scoped.length} files |`);
+  push(`| Agent-scoped instructions (inside their agents' TOML) | ${report.agentsMd.scoped.length} files |`);
   push(`| Skills (\`.agents/skills/*/SKILL.md\`) | ${report.skills.length} |`);
   push(`| MCP servers (\`.codex/config.toml\`) | ${report.mcp.servers.length} |`);
   push(`| Hook registrations (\`.codex/hooks.json\`) | 1 (\`PreToolUse\`) |`);
@@ -137,15 +137,15 @@ export function renderCodexReport(report) {
     push(`The file is under the ceiling by ${remaining} bytes, so the host has nothing to truncate.`);
   }
   push();
-  push('The `zeus-*` files are **not** in this file. They are appended to');
-  push('`zeus.toml`\'s `developer_instructions` instead, which is the only place they');
-  push('can go: `AGENTS.md` is shared by every agent and the target has no');
-  push('per-instruction scoping.');
+  push('Instructions the source scopes to some agents (`agents:` in their frontmatter)');
+  push('are **not** in this file. They are appended to those agents\' `developer_instructions`');
+  push('instead, which is the only place they can go: `AGENTS.md` is shared by every');
+  push('agent and the target has no per-instruction scoping.');
   push();
-  push('| Zeus-only file | Bytes |');
-  push('|---|---|');
+  push('| Agent-scoped file | Agents | Bytes |');
+  push('|---|---|---|');
   for (const instruction of report.agentsMd.scoped) {
-    push(`| \`src/instructions/${instruction.file}\` | ${instruction.bytes} |`);
+    push(`| \`src/instructions/${instruction.file}\` | ${instruction.agents.join(', ')} | ${instruction.bytes} |`);
   }
   push();
 
@@ -158,16 +158,16 @@ export function renderCodexReport(report) {
   push("(`'''`) keeps markdown, backticks and backslashes byte-stable. Nothing else is");
   push('written: no `apps`, no `plugins`, no `memories`, no `request_permissions_tool`.');
   push();
-  push('| Agent | `.codex/agents/<id>.toml` bytes | Zeus instructions appended | `shell_tool` |');
+  push('| Agent | `.codex/agents/<id>.toml` bytes | Scoped instructions appended | `shell_tool` |');
   push('|---|---|---|---|');
   for (const agent of report.agents) {
     push(
-      `| \`${agent.id}\` | ${agent.bytes} | ${agent.zeusInstructions > 0 ? agent.zeusInstructions : '—'} | ${agent.shellToolDisabled ? '`false`' : '— (session default)'} |`,
+      `| \`${agent.id}\` | ${agent.bytes} | ${agent.scopedInstructions > 0 ? agent.scopedInstructions : '—'} | ${agent.shellToolDisabled ? '`false`' : '— (session default)'} |`,
     );
   }
   push();
-  if (!report.agents.some((agent) => agent.zeusInstructions > 0)) {
-    push('`zeus` was not part of this bundle, so the Zeus-only instruction files were');
+  if (report.agentsMd.scoped.length > 0 && !report.agents.some((agent) => agent.scopedInstructions > 0)) {
+    push('No agent of this bundle is named by a scoped instruction file, so those files were');
     push('not emitted anywhere. They are not silently folded into `AGENTS.md`.');
     push();
   }
@@ -304,7 +304,7 @@ export function renderCodexReport(report) {
   push('## Quality gate');
   push();
   push('`tests/codex.test.mjs` fails when an agent TOML carries a policy key, when');
-  push('`AGENTS.md` contains a `zeus-*` heading or passes the 32768-byte ceiling instead');
+  push('`AGENTS.md` contains an agent-scoped heading or passes the 32768-byte ceiling instead');
   push('of failing the build, when the hook matcher is not the anchored constant, when');
   push('`[features] shell_tool` appears for an agent that keeps a shell grant, when a');
   push('generated TOML does not parse, or when `src/emit/codex.mjs` starts importing');

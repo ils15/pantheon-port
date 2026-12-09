@@ -32,8 +32,8 @@
  * @module emit/zcode
  */
 
+import { instructionsFor, sharedInstructions } from '../ir/instruction-scope.mjs';
 import {
-  AGENT_SCOPED_PREFIX,
   CAPABILITY_TO_ZCODE_TOKENS,
   MCP_BUNDLE_DIR,
   MCP_HOME_DIR,
@@ -144,7 +144,7 @@ export function renderZcodeAgentsMd(shared) {
  * @param {import('../ir/types.mjs').AgentIR} agent
  * @param {string} body rewritten body
  * @param {string[]} tools tool tokens, allowlist order
- * @param {{file: string, body: string}[]} scoped the `zeus-*` files, empty for every other agent
+ * @param {{file: string, body: string}[]} scoped the instruction files scoped to this agent
  * @returns {string}
  */
 export function renderAgentFile(agent, body, tools, scoped) {
@@ -161,11 +161,11 @@ export function renderAgentFile(agent, body, tools, scoped) {
     lines.push(
       '---',
       '',
-      '# Zeus-only instructions',
+      '# Agent-scoped instructions',
       '',
-      'The files below are scoped to Zeus in the source pack (`zeus-*`). They are',
-      'appended here rather than to the shared `AGENTS.md`, which every persona',
-      'receives.',
+      'The files below are scoped to this agent in the source pack (`agents:` in their',
+      'frontmatter). They are appended here rather than to the shared `AGENTS.md`,',
+      'which every persona receives.',
       '',
     );
   }
@@ -212,8 +212,7 @@ export function buildZcode(bundle, options) {
   /** @type {Map<string, string>} */
   const files = new Map();
 
-  const shared = bundle.instructions.filter((instruction) => !instruction.file.startsWith(AGENT_SCOPED_PREFIX));
-  const scoped = bundle.instructions.filter((instruction) => instruction.file.startsWith(AGENT_SCOPED_PREFIX));
+  const shared = sharedInstructions(bundle.instructions);
 
   /** @type {ZcodeReport} */
   const report = {
@@ -231,7 +230,7 @@ export function buildZcode(bundle, options) {
     const relPath = `${ZCODE_AGENT_DIR}/${id}.md`;
     const { text, rewrites, mentions } = rewriteBody(ir.body, ir.bodyStartLine, relPath);
     const tools = toolsForCapabilities(ir.capabilities);
-    const extra = id === 'zeus' ? scoped : [];
+    const extra = instructionsFor(id, bundle.instructions);
     const content = renderAgentFile(ir, trimLeadingBlank(text), tools, extra);
     files.set(relPath, content);
 
@@ -240,7 +239,7 @@ export function buildZcode(bundle, options) {
       description: ir.description !== '',
       chars: content.length,
       tools,
-      zeusInstructions: extra.length,
+      scopedInstructions: extra.length,
     });
     report.rewrites.push(...rewrites);
     report.mentions.push(...mentions);

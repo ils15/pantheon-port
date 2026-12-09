@@ -36,13 +36,17 @@ export function yamlScalar(value) {
 /**
  * Serialise an ordered list of frontmatter entries into a fenced block.
  *
- * @param {{key: string, value: string}[]} entries
+ * An entry carries either a scalar `value` or a pre-rendered `block` of lines
+ * (already indented by the caller) for nested YAML such as `hooks`.
+ *
+ * @param {({key: string, value: string} | {key: string, block: string[]})[]} entries
  * @returns {string} block including both `---` fences and a trailing newline
  */
 export function serializeFrontmatter(entries) {
   const lines = ['---'];
   const seen = new Set();
-  for (const { key, value } of entries) {
+  for (const entry of entries) {
+    const { key } = entry;
     if (!KEY.test(key)) {
       throw new Error(`invalid frontmatter key ${JSON.stringify(key)}`);
     }
@@ -50,7 +54,14 @@ export function serializeFrontmatter(entries) {
       throw new Error(`duplicate frontmatter key ${JSON.stringify(key)}`);
     }
     seen.add(key);
-    lines.push(`${key}: ${yamlScalar(value)}`);
+    if ('block' in entry) {
+      if (entry.block.length === 0 || entry.block.some((line) => !line.startsWith('  '))) {
+        throw new Error(`frontmatter block for ${JSON.stringify(key)} must be non-empty and indented`);
+      }
+      lines.push(`${key}:`, ...entry.block);
+      continue;
+    }
+    lines.push(`${key}: ${yamlScalar(entry.value)}`);
   }
   lines.push('---');
   return `${lines.join('\n')}\n`;

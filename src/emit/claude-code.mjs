@@ -16,7 +16,14 @@ import { readSkills } from '../parse/skills.mjs';
 import { selectAgentIds } from '../ir/build.mjs';
 import {
   CAPABILITY_TO_CLAUDE_TOKENS,
+  CLAUDE_EFFORT_LEVELS,
+  CLAUDE_MCP_RESOURCE_TOOLS,
+  CLAUDE_MODEL_PATTERN,
   CLAUDE_TOOL_ALLOWLIST,
+  GUARD_DEFAULT_COMMAND,
+  GUARD_MATCHER,
+  MCP_RESOURCE_SERVERS,
+  MCP_SERVERS,
   PLUGIN_TOKEN_TO_CLAUDE_TOKEN,
 } from '../vocab/tables.mjs';
 import { rewriteBody } from './rewrite.mjs';
@@ -71,9 +78,85 @@ export function toolsForCapabilities(capabilities) {
 }
 
 /**
+ * MCP tool tokens for an agent's `mcp_tools` map. Only servers the bundle ships
+ * are granted: a subagent with a `tools:` allowlist sees no MCP tool it does not
+ * list, so without these entries the declared memory tools were unreachable.
+ *
+ * @param {Record<string, 'all' | string[]>} mcp
+ * @returns {{tokens: string[], omitted: string[]}} granted tokens and the servers left out
+ */
+export function mcpToolsFor(mcp) {
+  const shipped = new Set(MCP_SERVERS.map((server) => server.name));
+  const tokens = [];
+  const omitted = [];
+  for (const [server, value] of Object.entries(mcp)) {
+    if (!shipped.has(server)) {
+      omitted.push(server);
+      continue;
+    }
+    if (MCP_RESOURCE_SERVERS.includes(server)) {
+      for (const token of CLAUDE_MCP_RESOURCE_TOOLS) {
+        if (!tokens.includes(token)) tokens.push(token);
+      }
+      continue;
+    }
+    if (value === 'all') {
+      tokens.push(`mcp__${server}__*`);
+      continue;
+    }
+    for (const tool of value) tokens.push(`mcp__${server}__${tool}`);
+  }
+  return { tokens, omitted };
+}
+
+/**
+ * The closed gate for a `tools:` token: a built-in tool from the allowlist, an
+ * MCP resource tool, or a tool of a server this bundle ships.
+ *
+ * @param {string} token
+ * @returns {boolean}
+ */
+export function isGrantableToolToken(token) {
+  if (CLAUDE_TOOL_ALLOWLIST.includes(token) || CLAUDE_MCP_RESOURCE_TOOLS.includes(token)) return true;
+  const match = /^mcp__([a-z0-9-]+)__([a-z_]+|\*)$/.exec(token);
+  if (match === null) return false;
+  return MCP_SERVERS.some((server) => server.name === match[1]) && !MCP_RESOURCE_SERVERS.includes(match[1]);
+}
+
+/**
+ * Frontmatter `hooks` block that runs the guard inside one agent only. Claude
+ * Code scopes frontmatter hooks to the subagent, so the per-agent rule no longer
+ * depends on a project `settings.json` being installed.
+ *
+ * @param {string} command shell command that runs the guard
+ * @returns {string[]} indented YAML lines for `serializeFrontmatter`
+ */
+export function guardHookBlock(command) {
+  return [
+    '  PreToolUse:',
+    `    - matcher: ${JSON.stringify(GUARD_MATCHER)}`,
+    '      hooks:',
+    '        - type: command',
+    `          command: ${JSON.stringify(command)}`,
+  ];
+}
+
+/**
+ * @param {string} guardPath `--guard-path`, empty for the project-bundle default
+ * @returns {string}
+ */
+export function guardCommandFor(guardPath) {
+  if (guardPath === '' || guardPath === undefined) return GUARD_DEFAULT_COMMAND;
+  if (guardPath.includes('"')) throw new Error('--guard-path must not contain a double quote');
+  return `node "${guardPath}"`;
+}
+
+/**
  * @param {string} sourceDir absolute path to the pantheon-opencode checkout
- * @param {{agents?: string[], installer?: string}} [options] optional agent-id subset (`--agents`) and the
- *   installer source the CLI reads once at the boundary (`installerFiles`)
+ * @param {{agents?: string[], installer?: string, modelMap?: Record<string, string>, guardPath?: string}} [options]
+ *   optional agent-id subset (`--agents`), the installer source the CLI reads once at the boundary
+ *   (`installerFiles`), per-agent `model` overrides (`--model-map`) and the guard location for the
+ *   per-agent hook (`--guard-path`)
  * @returns {{files: Map<string, string>, report: PortReport}}
  */
 export function buildClaudeCode(sourceDir, options = {}) {
@@ -98,6 +181,18 @@ export function buildClaudeCode(sourceDir, options = {}) {
     .filter((file) => file.endsWith('.md'))
     .map((file) => file.replace(/\.md$/, ''))
     .sort();
+
+  const modelMap = options.modelMap ?? {};
+  for (const [id, model] of Object.entries(modelMap)) {
+    if (!allIds.includes(id)) {
+      throw new Error(`--model-map names unknown agent ${JSON.stringify(id)} (known: ${allIds.join(', ')})`);
+    }
+    if (!CLAUDE_MODEL_PATTERN.test(model)) {
+      throw new Error(`--model-map: ${JSON.stringify(model)} is not a Claude Code model alias or id`);
+    }
+  }
+  const guardCommand = guardCommandFor(options.guardPath ?? '');
+  const shipsMcp = fs.existsSync(path.join(sourceDir, 'src', 'mcp'));
 
   for (const id of selectAgentIds(allIds, options.agents)) {
     const full = path.join(agentsDir, `${id}.md`);
@@ -124,38 +219,52 @@ export function buildClaudeCode(sourceDir, options = {}) {
           : `mode \`${sourceMode}\` → \`subagent\`: \`.claude/agents/\` entries are always delegated; only a source \`primary\` becomes the session prompt`,
       );
     }
+    /** @type {string|null} */
+    let effort = null;
     if (ir.reasoningEffort !== undefined) {
-      degradations.push(`reasoning_effort \`${ir.reasoningEffort}\` has no Claude Code equivalent — omitted`);
+      if (CLAUDE_EFFORT_LEVELS.includes(ir.reasoningEffort)) {
+        effort = ir.reasoningEffort;
+      } else {
+        degradations.push(
+          `reasoning_effort \`${ir.reasoningEffort}\` is not a Claude Code \`effort\` level (${CLAUDE_EFFORT_LEVELS.join('/')}) — omitted`,
+        );
+      }
     }
     if (ir.temperature !== undefined) {
       degradations.push(`temperature \`${ir.temperature}\` has no Claude Code equivalent — omitted`);
     }
     if (ir.skills.length > 0) {
       degradations.push(
-        `skills scope (${ir.skills.length} ids) is not expressible — all project skills are visible to every agent`,
+        `skills scope (${ir.skills.length} ids) is not expressed — the \`skills:\` field would preload every listed skill in full, so skills stay on demand and visible to every agent`,
       );
     }
-    const mcpServers = Object.keys(ir.mcp);
-    if (mcpServers.length > 0) {
-      const perTool = Object.entries(ir.mcp)
-        .map(([server, value]) => `${server}: ${value === 'all' ? 'all' : `${value.length} tool(s)`}`)
-        .join(', ');
-      degradations.push(
-        `mcp_tools allowlist (${perTool}) is not enforced by Claude Code — servers are declared in .mcp.json`,
-      );
+    if (shipsMcp) {
+      const { tokens: mcpTokens, omitted } = mcpToolsFor(ir.mcp);
+      tools.push(...mcpTokens);
+      if (omitted.length > 0) {
+        degradations.push(`mcp_tools for servers not shipped in this bundle dropped: ${omitted.join(', ')}`);
+      }
+    } else if (Object.keys(ir.mcp).length > 0) {
+      degradations.push('mcp_tools dropped: the source has no `src/mcp/`, so no server is bundled');
     }
     if (ir.unknownKeys.length > 0) {
       degradations.push(`unknown frontmatter keys kept aside: ${ir.unknownKeys.join(', ')}`);
     }
 
-    files.set(
-      relPath,
-      serializeFrontmatter([
-        { key: 'name', value: ir.name },
-        { key: 'description', value: ir.description },
-        { key: 'tools', value: tools.join(', ') },
-      ]) + (text.startsWith('\n') ? text : `\n${text}`),
-    );
+    const enforcement = enforcementFor(id);
+    /** @type {({key: string, value: string} | {key: string, block: string[]})[]} */
+    const frontmatter = [
+      { key: 'name', value: ir.name },
+      { key: 'description', value: ir.description },
+      { key: 'tools', value: tools.join(', ') },
+    ];
+    if (modelMap[id] !== undefined) frontmatter.push({ key: 'model', value: modelMap[id] });
+    if (effort !== null) frontmatter.push({ key: 'effort', value: effort });
+    if (enforcement.binding === 'agent_type') {
+      frontmatter.push({ key: 'hooks', block: guardHookBlock(guardCommand) });
+    }
+
+    files.set(relPath, serializeFrontmatter(frontmatter) + (text.startsWith('\n') ? text : `\n${text}`));
 
     report.agents.push({
       id,
@@ -167,7 +276,9 @@ export function buildClaudeCode(sourceDir, options = {}) {
       unknownKeys: ir.unknownKeys,
       rewrites,
       mentions,
-      enforcement: enforcementFor(id),
+      enforcement,
+      model: modelMap[id] ?? null,
+      effort,
     });
   }
 
@@ -206,7 +317,7 @@ export function buildClaudeCode(sourceDir, options = {}) {
 
   // The MCP bundle is copied from the source tree; a synthetic source without
   // `src/mcp/` simply has no bundle to ship (same rule as missing commands/).
-  if (fs.existsSync(path.join(sourceDir, 'src', 'mcp'))) {
+  if (shipsMcp) {
     files.set('.mcp.json', renderMcpJson());
     for (const [relPath, content] of mcpBundleFiles(sourceDir, files)) {
       files.set(relPath, content);

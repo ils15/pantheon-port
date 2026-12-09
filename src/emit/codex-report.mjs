@@ -207,9 +207,7 @@ export function renderCodexReport(report) {
   push('| Agent | Scope the source declares | Status in this bundle |');
   push('|---|---|---|');
   push('| `apollo` | read-only | `instrumented` with `--agent apollo`; `prose-only` without a binding |');
-  push('| `gaia` | read-only | `instrumented` with `--agent gaia`; `prose-only` without a binding |');
   push('| `iris` | `git`/`gh` only on the shell | `instrumented` with `--agent iris`; `prose-only` without a binding |');
-  push('| `mnemosyne` | writes under `.pantheon/memory-bank/` and `.pantheon/deepwork/` | `instrumented` with `--agent mnemosyne`; `prose-only` without a binding |');
   push();
   push('`instrumented` is not enforcement: without the explicit binding the rule does');
   push('not fire. Codex emits no global deny list either (see §e), so this bundle makes');

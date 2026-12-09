@@ -105,16 +105,6 @@ test('the emitted hook exits 2 with a reason, 0 on allow, and fails open loudly'
   assert.equal(blocked.status, 2, blocked.stderr);
   assert.match(blocked.stderr, /PANTHEON_GUARD: apollo é read-only/);
 
-  const allowed = callHook(
-    hook,
-    JSON.stringify({
-      tool_name: 'Write',
-      tool_input: { file_path: '.pantheon/deepwork/x.md' },
-      agent_type: 'mnemosyne',
-    }),
-  );
-  assert.equal(allowed.status, 0, allowed.stderr);
-
   const noAgent = callHook(hook, JSON.stringify({ tool_name: 'Write', tool_input: { file_path: 'AGENTS.md' } }));
   assert.equal(noAgent.status, 0, 'fail-open: a missing field never blocks the session');
   assert.match(noAgent.stderr, /PANTHEON_GUARD: agent_type ausente, regra por agente não aplicada/);
@@ -136,14 +126,10 @@ test('the emitted hook passes its own matrix self-test', () => {
 test('the guard rules match the matrix in isolation', () => {
   const action = (/** @type {Record<string, unknown>} */ payload) => decide(payload).action;
 
-  assert.equal(action({ tool_name: 'Write', tool_input: { file_path: 'src/x.mjs' }, agent_type: 'mnemosyne' }), 'block');
-  assert.equal(
-    action({ tool_name: 'Write', tool_input: { file_path: '/r/.pantheon/memory-bank/a.md' }, agent_type: 'mnemosyne' }),
-    'allow',
-  );
+  assert.equal(action({ tool_name: 'Write', tool_input: { file_path: 'src/x.mjs' }, agent_type: 'apollo' }), 'block');
   assert.equal(action({ tool_name: 'Bash', tool_input: { command: 'gh release create v1' }, agent_type: 'iris' }), 'allow');
   assert.equal(action({ tool_name: 'Bash', tool_input: { command: 'npm publish' }, agent_type: 'iris' }), 'block');
-  assert.equal(action({ tool_name: 'Read', tool_input: { file_path: 'x' }, agent_type: 'gaia' }), 'allow');
+  assert.equal(action({ tool_name: 'Read', tool_input: { file_path: 'x' }, agent_type: 'apollo' }), 'allow');
   assert.equal(action({ tool_name: 'Write', tool_input: { file_path: 'x' }, agent_type: 'hermes' }), 'allow');
 });
 
@@ -195,7 +181,7 @@ test('--check catches drift in settings.json, the hook and the hook README', () 
   }
 });
 
-test('PORTABILITY.md grades the rule status of all 14 agents', () => {
+test('PORTABILITY.md grades the rule status of all 8 agents', () => {
   const reportText = real().reportText;
   assert.match(reportText, /## d\) Per-agent rule status/);
   assert.match(reportText, /`enforced-global`/);
@@ -217,7 +203,7 @@ test('PORTABILITY.md grades the rule status of all 14 agents', () => {
   for (const id of AGENT_IDS) {
     const row = section.match(new RegExp(`^\\| ${id} \\| (.+?) \\|`, 'm'));
     assert.ok(row, `${id}: status row missing`);
-    const hooked = ['apollo', 'gaia', 'iris', 'mnemosyne'].includes(id);
+    const hooked = ['apollo', 'iris'].includes(id);
     assert.equal(row[1], hooked ? '`instrumented`' : '`allowlist-only`', `${id}: status`);
     if (hooked) {
       const line = section.split('\n').find((candidate) => candidate.startsWith(`| ${id} |`));
@@ -240,7 +226,7 @@ test('the hook README separates instrumented from prose and explains verificatio
   assert.match(readme, /--self-test/);
   assert.match(readme, /--log/);
   assert.match(readme, /prose only/);
-  for (const id of ['apollo', 'gaia', 'iris', 'mnemosyne']) {
+  for (const id of ['apollo', 'iris']) {
     assert.ok(readme.includes(`\`${id}\``), `${id} documented in the README`);
   }
 });

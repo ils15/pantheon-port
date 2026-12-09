@@ -30,7 +30,7 @@ test('generated frontmatter and tools lists contain no forbidden token', () => {
   requireRealSource();
   const { files } = buildClaudeCode(sourceDir);
   const agentPaths = [...files.keys()].filter((relPath) => relPath.startsWith('.claude/agents/'));
-  assert.equal(agentPaths.length, 14);
+  assert.equal(agentPaths.length, 8);
 
   for (const relPath of agentPaths) {
     const content = /** @type {string} */ (files.get(relPath));

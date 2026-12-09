@@ -69,7 +69,7 @@ const POLICY_KEYS = ['sandbox_mode', 'approval_policy', 'model_provider', 'mcp_s
 test('one TOML per agent, exactly three fields, no policy key anywhere', () => {
   const { files } = real();
   const tomls = [...files.keys()].filter((relPath) => /^\.codex\/agents\/[^/]+\.toml$/.test(relPath));
-  assert.equal(tomls.length, 14);
+  assert.equal(tomls.length, 8);
   assert.deepEqual(
     tomls.map((relPath) => path.basename(relPath, '.toml')).sort(),
     [...AGENT_IDS].sort(),
@@ -112,7 +112,7 @@ test('[features] shell_tool = false is the only capability an agent TOML declare
     assert.equal('request_permissions_tool' in parsed, false, `${id}: request_permissions_tool must not be emitted`);
     assert.doesNotMatch(artifact(`${CODEX_AGENT_DIR}/${id}.toml`), /^\s*\[(apps|plugins|memories)\]/m, `${id}: no extra table`);
   }
-  assert.deepEqual(shellLess.sort(), ['apollo', 'athena', 'gaia', 'mnemosyne', 'zeus']);
+  assert.deepEqual(shellLess.sort(), ['apollo', 'athena', 'zeus']);
 });
 
 test('the developer_instructions body is the source body plus the shared rewrite table', () => {
@@ -223,9 +223,9 @@ test('AGENTS.md above 32768 bytes fails the build instead of being truncated', (
 
 test('skills keep the source path and format, references included', () => {
   const { files, report } = real();
-  assert.equal(report.skills.length, 25);
+  assert.equal(report.skills.length, 26);
   const skillDocs = [...files.keys()].filter((relPath) => /^\.agents\/skills\/[^/]+\/SKILL\.md$/.test(relPath));
-  assert.equal(skillDocs.length, 25);
+  assert.equal(skillDocs.length, 26);
 
   assert.equal(
     files.get(`${CODEX_SKILL_DIR}/tdd-with-agents/SKILL.md`),
@@ -304,7 +304,7 @@ test('the emitted adapter passes its own matrix in the generated bundle', () => 
   const adapter = path.join(out, '.codex/hooks/guard-codex.mjs');
   const result = spawnSync(process.execPath, [adapter, '--self-test'], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.match(result.stdout, /21 passed, 0 failed/);
+  assert.match(result.stdout, /15 passed, 0 failed/);
 
   // A block is exit 2 with the reason on stderr: the documented Codex contract.
   const blocked = spawnSync(process.execPath, [adapter, '--agent', 'apollo'], {
@@ -561,7 +561,7 @@ test('PORTABILITY.md records the measured ceiling, the rule statuses and the omi
   assert.match(reportText, /### Melhoria pendente: binding automático/);
   assert.match(reportText, /turn_id/);
   assert.match(reportText, /Critério de aceitação/);
-  assert.match(reportText, /`instrumented` with `--agent mnemosyne`; `prose-only` without a binding/);
+  assert.match(reportText, /`instrumented` with `--agent iris`; `prose-only` without a binding/);
   assert.doesNotMatch(reportText, /enforced-by-hook/, 'the false claim is gone');
   assert.match(reportText, /no `enforced-global` claim at all/);
   assert.match(reportText, /## Garantias e não-garantias/);

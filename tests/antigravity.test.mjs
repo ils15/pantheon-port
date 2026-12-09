@@ -1,7 +1,7 @@
 /**
  * S12 — Antigravity emitter: a frontmatter-free `AGENTS.md`, one flat
- * `model_decision` rule per agent, the 14 custom agents whose `tools[]`/`skills[]`
- * are declared but unverified, the 25 skills, the MCP and hook configs, the
+ * `model_decision` rule per agent, the 8 custom agents whose `tools[]`/`skills[]`
+ * are declared but unverified, the 26 skills, the MCP and hook configs, the
  * global guard adapter, the bootstrap and the IR-only architectural boundary.
  */
 
@@ -188,10 +188,10 @@ test('one flat model_decision rule per agent, description taken from the IR', ()
   }
 
   const agentRules = report.rules.filter((rule) => !rule.zeusScoped);
-  assert.equal(agentRules.length, 14);
+  assert.equal(agentRules.length, 8);
   assert.deepEqual(agentRules.map((rule) => rule.label).sort(), [...AGENT_IDS].sort());
   assert.ok(agentFiles.includes(`${ANTIGRAVITY_RULE_DIR}/agent-zeus.md`));
-  assert.equal(report.rules.length, 19);
+  assert.equal(report.rules.length, 13);
 });
 
 test('rule and agent bodies are the source body after the shared rewrite table', () => {
@@ -253,7 +253,7 @@ test('the rules layer stays flat and no rules manifest is emitted', () => {
 
 test('every agent file carries exactly the documented frontmatter keys', () => {
   const { report } = real();
-  assert.equal(report.agents.length, 14);
+  assert.equal(report.agents.length, 8);
 
   for (const { id, ir } of /** @type {import('../src/ir/build.mjs').IrBundle} */ (bundle).agents) {
     const relPath = `${ANTIGRAVITY_AGENT_DIR}/${id}.md`;
@@ -296,7 +296,7 @@ test('frontmatter-keys: the closed set is the only way in, and mcpServers is out
 
   const { files } = real();
   const agentPaths = [...files.keys()].filter((relPath) => relPath.startsWith(`${ANTIGRAVITY_AGENT_DIR}/`));
-  assert.equal(agentPaths.length, 14, 'the scan is not vacuous');
+  assert.equal(agentPaths.length, 8, 'the scan is not vacuous');
   for (const relPath of agentPaths) {
     const data = parseAgentFrontmatter(relPath, /** @type {string} */ (files.get(relPath)));
     for (const key of Object.keys(data)) {
@@ -332,24 +332,11 @@ test('mainAgent and subagent are derived from mode, one row per source value', (
   assert.equal(hermesEntry?.sourceMode, 'all');
   assert.equal(hermesEntry?.ir.mode, 'subagent');
 
-  assert.equal(primaries.length, 12, 'exactly twelve agents carry mainAgent: true');
-  assert.deepEqual(primaries.sort(), [
-    'aphrodite',
-    'athena',
-    'demeter',
-    'hephaestus',
-    'hermes',
-    'iris',
-    'mnemosyne',
-    'nyx',
-    'prometheus',
-    'talos',
-    'themis',
-    'zeus',
-  ]);
-  assert.deepEqual(subagentOnly.sort(), ['apollo', 'gaia'], 'only the source `subagent` pair loses mainAgent');
-  assert.equal(real().report.agents.filter((agent) => agent.mainAgent).length, 12);
-  assert.equal(real().report.agents.filter((agent) => agent.subagent).length, 13);
+  assert.equal(primaries.length, 7, 'exactly seven agents carry mainAgent: true');
+  assert.deepEqual(primaries.sort(), ['aphrodite', 'athena', 'demeter', 'hermes', 'iris', 'themis', 'zeus']);
+  assert.deepEqual(subagentOnly.sort(), ['apollo'], 'only the source `subagent` agent loses mainAgent');
+  assert.equal(real().report.agents.filter((agent) => agent.mainAgent).length, 7);
+  assert.equal(real().report.agents.filter((agent) => agent.subagent).length, 7);
 });
 
 test('tools[] is the capability mapping, in documented order', () => {
@@ -373,11 +360,11 @@ test('tools[] is the capability mapping, in documented order', () => {
     'invoke_subagent',
     'ask_question',
   ]);
-  assert.ok(byId.get('hephaestus').tools.includes('run_command'));
-  assert.ok(byId.get('hephaestus').tools.includes('invoke_subagent') === false, 'no wildcard grant, no delegation tool');
+  assert.ok(byId.get('aphrodite').tools.includes('run_command'));
+  assert.ok(byId.get('aphrodite').tools.includes('invoke_subagent') === false, 'no wildcard grant, no delegation tool');
   assert.ok(byId.get('hermes').tools.includes('invoke_subagent'), 'a named delegation target grants the tool');
-  assert.ok(byId.get('mnemosyne').tools.includes('write_to_file'), 'restricted writes still grant the write tool');
-  assert.ok(!byId.get('mnemosyne').tools.includes('run_command'), 'no shell grant, no shell tool');
+  assert.ok(byId.get('aphrodite').tools.includes('write_to_file'), 'an edit grant still grants the write tool');
+  assert.ok(byId.get('aphrodite').tools.includes('run_command'), 'a bash grant is a shell tool');
   assert.ok(!byId.get('themis').tools.includes('write_to_file'), 'edit: deny leaves the write tools out');
   assert.ok(byId.get('iris').tools.includes('run_command'), 'a pattern grant is still a shell grant');
 
@@ -416,7 +403,7 @@ test('no emitted tools[] ever contains permission vocabulary', () => {
   const { files } = real();
   const forbidden = ['command', 'read_file', 'write_file', 'mcp', 'bash', 'shell', 'execute', 'edit', 'write', 'read'];
   const agentPaths = [...files.keys()].filter((relPath) => relPath.startsWith(`${ANTIGRAVITY_AGENT_DIR}/`));
-  assert.equal(agentPaths.length, 14, 'the scan is not vacuous');
+  assert.equal(agentPaths.length, 8, 'the scan is not vacuous');
 
   for (const relPath of agentPaths) {
     const data = parseAgentFrontmatter(relPath, /** @type {string} */ (files.get(relPath)));
@@ -437,12 +424,12 @@ test('commandExecutionPolicy is off without a shell grant and sandbox otherwise'
     assert.equal(data.commandExecutionPolicy, expected, `${id}: emitted policy`);
     if (expected === 'off') off.push(id);
   }
-  assert.deepEqual(off.sort(), ['apollo', 'athena', 'gaia', 'mnemosyne', 'zeus']);
+  assert.deepEqual(off.sort(), ['apollo', 'athena', 'zeus']);
 });
 
 test('skills[] keeps only shipped ids, as documented paths, never expanded', () => {
   const available = new Set(/** @type {import('../src/ir/build.mjs').IrBundle} */ (bundle).skills.map(({ ir }) => ir.id));
-  assert.equal(available.size, 25);
+  assert.equal(available.size, 26);
 
   for (const { id, ir } of /** @type {import('../src/ir/build.mjs').IrBundle} */ (bundle).agents) {
     const data = parseAgentFrontmatter(`${ANTIGRAVITY_AGENT_DIR}/${id}.md`, artifact(`${ANTIGRAVITY_AGENT_DIR}/${id}.md`));
@@ -463,10 +450,10 @@ test('skills[] keeps only shipped ids, as documented paths, never expanded', () 
   assert.deepEqual(skillPathsFor([], available), { paths: [], dropped: [] });
 });
 
-test('.agents/skills mirrors the 25 skills with SKILL.md and references', () => {
+test('.agents/skills mirrors the 26 skills with SKILL.md and references', () => {
   const { files, report } = real();
   const skills = /** @type {import('../src/ir/build.mjs').IrBundle} */ (bundle).skills;
-  assert.equal(report.skills.length, 25);
+  assert.equal(report.skills.length, 26);
 
   for (const { ir, raw, files: refFiles } of skills) {
     const relPath = `${ANTIGRAVITY_SKILL_DIR}/${ir.id}/SKILL.md`;
@@ -730,7 +717,7 @@ test('PORTABILITY.md never claims enforced-agent: the agent layer is declared-un
   assert.doesNotMatch(reportText, /enforced-agent/);
   assert.match(reportText, /`declared-unverified`/);
   assert.match(reportText, /## Como provar/);
-  assert.match(reportText, /Se os 14 agentes não aparecerem/);
+  assert.match(reportText, /Se os 8 agentes não aparecerem/);
   assert.match(reportText, /o contrato de frontmatter estava errado/);
 
   // The pending-proof reservation is part of the report, in both places: the
@@ -914,10 +901,10 @@ test('PORTABILITY.md states the agent layer, the global-only hook and the status
   assert.match(reportText, /`declared-unverified` \| o artefato declara a restrição/);
   assert.doesNotMatch(reportText, /enforced-agent/);
   assert.match(reportText, /## b\) Per-agent capability matrix/);
-  assert.match(reportText, /seletor de agente primário lista \*\*12 nomes\*\*/);
+  assert.match(reportText, /seletor de agente primário lista \*\*7 nomes\*\*/);
   assert.match(reportText, /isso é fidelidade à fonte, não ruído/);
-  assert.match(reportText, /não 14: `apollo` e `gaia` são `subagent` na fonte/);
-  assert.match(reportText, /\| Agents with `mainAgent: true` \(primary-agent selector\) \| 12 of 14 \|/);
+  assert.match(reportText, /não 8: `apollo` é `subagent` na fonte/);
+  assert.match(reportText, /\| Agents with `mainAgent: true` \(primary-agent selector\) \| 7 of 8 \|/);
   assert.doesNotMatch(reportText, /11 agentes estreitados/i, 'the narrowing degradation entry is gone');
   assert.doesNotMatch(reportText, /become subagents/i, 'no claim that `all` is narrowed');
   assert.match(reportText, /## c\) The global hook: what it denies, and what it cannot do/);
@@ -938,7 +925,7 @@ test('PORTABILITY.md states the agent layer, the global-only hook and the status
     assert.ok(reportText.includes(`\`${rule.relPath}\``), `${rule.relPath}: measured in the report`);
   }
   const measured = reportText.match(/^\| `\.agents\/rules\/agent-[^`]+\.md` \| (\d+) \| (\d+) \|$/gm) ?? [];
-  assert.equal(measured.length, 19, 'every rule has a size row');
+  assert.equal(measured.length, 13, 'every rule has a size row');
   for (const agent of report.agents) {
     assert.ok(reportText.includes(`| \`${agent.id}\` |`), `${agent.id}: in the per-agent matrix`);
   }
@@ -960,7 +947,7 @@ test('--agents narrows rules and agents, and drops the zeus-* rules with zeus', 
   assert.equal(subset.warnings.length, 1);
   assert.match(subset.warnings[0], /zeus is not part of this bundle/);
   assert.equal(subset.report.agentsMd.shared.length, 6, 'shared instructions are not agent-filtered');
-  assert.equal(subset.report.skills.length, 25, 'skills are a catalogue, not an agent selection');
+  assert.equal(subset.report.skills.length, 26, 'skills are a catalogue, not an agent selection');
 });
 
 test('a source without src/mcp/ emits an empty mcpServers map and warns', () => {
@@ -1008,8 +995,8 @@ test('the CLI writes the whole Antigravity tree, is idempotent and --check follo
 
   const first = run(['--source', sourceDir, '--out', out, '--target', 'antigravity']);
   assert.equal(first.exitCode, 0, first.stderr);
-  assert.match(first.stdout, /14 custom agents/);
-  assert.match(first.stdout, /25 skills/);
+  assert.match(first.stdout, /8 custom agents/);
+  assert.match(first.stdout, /26 skills/);
   assert.ok(fs.existsSync(path.join(out, ANTIGRAVITY_AGENTS_MD)));
   assert.ok(fs.existsSync(path.join(out, ANTIGRAVITY_RULE_DIR, 'agent-hermes.md')));
   assert.ok(fs.existsSync(path.join(out, ANTIGRAVITY_AGENT_DIR, 'hermes.md')));

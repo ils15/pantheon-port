@@ -19,7 +19,7 @@ function loadAgent(dir, id) {
   return parseAgentDocument(parseDocument(fs.readFileSync(full, 'utf8'), full), id);
 }
 
-test('all 14 real agents parse into the IR shape', () => {
+test('all 8 real agents parse into the IR shape', () => {
   requireRealSource();
   const dir = path.join(sourceDir, 'src', 'agents');
   const ids = fs
@@ -95,8 +95,8 @@ test('delegation allowlist is extracted from task.<agent>', () => {  requireReal
     assert.deepEqual(ir.capabilities.delegate, ['apollo'], `${id}: delegate`);
   }
 
-  const { ir: talos } = loadAgent(path.join(sourceDir, 'src', 'agents'), 'talos');
-  assert.deepEqual(talos.capabilities.delegate, []);
+  const { ir: aphrodite } = loadAgent(path.join(sourceDir, 'src', 'agents'), 'aphrodite');
+  assert.deepEqual(aphrodite.capabilities.delegate, []);
 });
 
 test('only a source `primary` becomes primary; `all` stays a subagent', () => {
@@ -105,7 +105,7 @@ test('only a source `primary` becomes primary; `all` stays a subagent', () => {
 
   const primaries = AGENT_IDS.filter((id) => loadAgent(dir, id).ir.mode === 'primary');
   assert.deepEqual(primaries, ['zeus'], 'exactly one agent is the session prompt');
-  assert.equal(loadAgent(dir, 'mnemosyne').ir.mode, 'subagent', 'mode: all does not promote');
+  assert.equal(loadAgent(dir, 'aphrodite').ir.mode, 'subagent', 'mode: all does not promote');
   assert.equal(loadAgent(dir, 'apollo').ir.mode, 'subagent');
 
   assert.equal(normalizeMode('primary'), 'primary');
@@ -117,9 +117,9 @@ test('only a source `primary` becomes primary; `all` stays a subagent', () => {
 
 test('plugin-only permission keys are preserved, never dropped', () => {
   requireRealSource();
-  const { ir: talos } = loadAgent(path.join(sourceDir, 'src', 'agents'), 'talos');
-  assert.ok(talos.capabilities.pluginOnly.includes('todowrite'));
-  assert.ok(talos.capabilities.pluginOnly.includes('todoread'));
+  const { ir: aphrodite } = loadAgent(path.join(sourceDir, 'src', 'agents'), 'aphrodite');
+  assert.ok(aphrodite.capabilities.pluginOnly.includes('todowrite'));
+  assert.ok(aphrodite.capabilities.pluginOnly.includes('todoread'));
 
   const { ir: zeus } = loadAgent(path.join(sourceDir, 'src', 'agents'), 'zeus');
   assert.ok(zeus.capabilities.pluginOnly.includes('pantheon_jev_decide'));
@@ -135,10 +135,10 @@ test('mcp_tools accepts "all" and explicit lists', () => {
   assert.deepEqual(ir.mcp['pantheon-code-mode'], ['execute_code_script']);
 });
 
-test('skills list is read per agent (zeus declares 17)', () => {
+test('skills list is read per agent (zeus declares 18)', () => {
   requireRealSource();
   const { ir } = loadAgent(path.join(sourceDir, 'src', 'agents'), 'zeus');
-  assert.equal(ir.skills.length, 17);
+  assert.equal(ir.skills.length, 18);
 });
 
 test('absent optional keys are tolerated (edge-a)', () => {

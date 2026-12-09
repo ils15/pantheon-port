@@ -43,7 +43,7 @@ test('one markdown rule per agent, no frontmatter, prepend line first', () => {
   const { files } = real();
   const direct = [...files.keys()].filter((relPath) => /^\.clinerules\/[^/]+\.md$/.test(relPath));
 
-  assert.equal(direct.length, 14);
+  assert.equal(direct.length, 8);
   assert.deepEqual(
     direct.map((relPath) => path.basename(relPath, '.md')).sort(),
     [...AGENT_IDS].sort(),
@@ -104,10 +104,10 @@ test('commands become on-demand workflows, not auto-loaded rules', () => {
 
 test('skills sit outside .clinerules and are copied verbatim', () => {
   const { files, report } = real();
-  assert.equal(report.skills.length, 25);
+  assert.equal(report.skills.length, 26);
 
   const skillDocs = [...files.keys()].filter((relPath) => /^skills\/[^/]+\/SKILL\.md$/.test(relPath));
-  assert.equal(skillDocs.length, 25);
+  assert.equal(skillDocs.length, 26);
   assert.ok(
     ![...files.keys()].some((relPath) => relPath.startsWith('.clinerules/skills/')),
     'no skill may live inside the rules tree',

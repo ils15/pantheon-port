@@ -107,7 +107,7 @@ export function renderHookReadme() {
   push('Enforced **nowhere** beyond the `tools:` list: everything else the source');
   push('declares per agent — delegation targets, MCP tool allowlists, skill scoping,');
   push('scoped path grants such as `write: {"*": deny, ".pantheon/**": allow}` —');
-  push('remains prose. `PORTABILITY.md` §d records the status of all 14 agents.');
+  push('remains prose. `PORTABILITY.md` §d records the status of all 8 agents.');
   push();
   push('## How the `iris` shell rule is judged');
   push();
@@ -163,7 +163,7 @@ export function renderHookReadme() {
   push();
   push('1. Point the `PreToolUse` command in `.claude/settings.json` at');
   push(`   \`node ${GUARD_HOOK_PATH} --log\` (same decisions, plus one line of telemetry).`);
-  push('2. Trigger a `Write` from `mnemosyne` (e.g. outside `.pantheon/`).');
+  push('2. Trigger a `Write` from any agent that has an edit grant (e.g. `aphrodite`).');
   push('3. Inspect stderr for `PANTHEON_GUARD_LOG: agent_type=… payload_keys=…`.');
   push();
   push('`agent_type=<ausente>` means the per-agent rules above never fire: those');

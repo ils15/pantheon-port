@@ -3,8 +3,8 @@
  * Pantheon guard — per-agent PreToolUse instrumentation for the Claude Code port.
  *
  * The target has no per-agent permission scoping in agent frontmatter, so the
- * scope the source dialect declares (mnemosyne: writes inside `.pantheon/**`;
- * iris: `git`/`gh` only; apollo/gaia: read-only) is instrumented here, at the
+ * scope the source dialect declares (iris: `git`/`gh` only; apollo: read-only)
+ * is instrumented here, at the
  * tool boundary, keyed on `agent_type`. Without that binding the hook fails
  * open and the rule does not exist; instrumentation is not enforcement.
  *
@@ -41,9 +41,7 @@ import { pathToFileURL } from 'node:url';
 /** Tools that mutate files. */
 const WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit']);
 /** Agents the source declares read-only. */
-const READ_ONLY_AGENTS = new Set(['apollo', 'gaia']);
-/** The only roots mnemosyne may write to. */
-const MNEMOSYNE_WRITE_ROOTS = ['.pantheon/memory-bank/', '.pantheon/deepwork/'];
+const READ_ONLY_AGENTS = new Set(['apollo']);
 
 const ALLOW = 'allow';
 const BLOCK = 'block';
@@ -98,22 +96,6 @@ function toPosix(value) {
  */
 function hasTraversal(value) {
   return value.split('/').some((segment) => segment === '..');
-}
-
-/**
- * True when `filePath` is a relative path under an allowed root or an absolute
- * path containing one of them.
- *
- * @param {string} filePath
- * @returns {boolean}
- */
-function isMnemosyneWritable(filePath) {
-  const posix = toPosix(filePath).trim();
-  if (posix === '' || hasTraversal(posix)) return false;
-  const relative = posix.startsWith('./') ? posix.slice(2) : posix;
-  return MNEMOSYNE_WRITE_ROOTS.some(
-    (root) => relative.startsWith(root) || relative.includes(`/${root}`),
-  );
 }
 
 /** Maximum nesting for command substitutions and `bash -c` payloads. */
@@ -581,17 +563,6 @@ export function decide(payload) {
     return deny(`PANTHEON_GUARD: ${agentType} é read-only — ${toolName} bloqueado`);
   }
 
-  if (agentType === 'mnemosyne' && WRITE_TOOLS.has(toolName)) {
-    const filePath = asString(toolInput.file_path) || asString(toolInput.path);
-    if (!isMnemosyneWritable(filePath)) {
-      const shown = filePath === '' ? '<ausente>' : filePath;
-      return deny(
-        `PANTHEON_GUARD: mnemosyne só escreve em .pantheon/memory-bank/ ou .pantheon/deepwork/ — ${toolName} em "${shown}" bloqueado`,
-      );
-    }
-    return allow();
-  }
-
   if (agentType === 'iris' && toolName === 'Bash') {
     const command = asString(toolInput.command);
     if (command.trim() === '') {
@@ -651,27 +622,13 @@ function runRaw(raw) {
  * @type {[string, Record<string, unknown>, 'allow'|'block'][]}
  */
 const MATRIX = [
-  // mnemosyne: writes are scoped to the two .pantheon/ roots.
-  ['mnemosyne Write .pantheon/memory-bank/', { tool_name: 'Write', tool_input: { file_path: '.pantheon/memory-bank/notes.md' }, agent_type: 'mnemosyne' }, 'allow'],
-  ['mnemosyne Edit .pantheon/deepwork/', { tool_name: 'Edit', tool_input: { file_path: '.pantheon/deepwork/slice.md' }, agent_type: 'mnemosyne' }, 'allow'],
-  ['mnemosyne MultiEdit absolute path under root', { tool_name: 'MultiEdit', tool_input: { file_path: '/home/u/proj/.pantheon/memory-bank/adr.md' }, agent_type: 'mnemosyne' }, 'allow'],
-  ['mnemosyne Read anywhere (governed by tools)', { tool_name: 'Read', tool_input: { file_path: 'src/cli.mjs' }, agent_type: 'mnemosyne' }, 'allow'],
-  ['mnemosyne Write repo file', { tool_name: 'Write', tool_input: { file_path: 'src/cli.mjs' }, agent_type: 'mnemosyne' }, 'block'],
-  ['mnemosyne Edit repo file', { tool_name: 'Edit', tool_input: { file_path: 'AGENTS.md' }, agent_type: 'mnemosyne' }, 'block'],
-  ['mnemosyne Write sibling .pantheon dir', { tool_name: 'Write', tool_input: { file_path: '.pantheon/other/x.md' }, agent_type: 'mnemosyne' }, 'block'],
-  ['mnemosyne Write with traversal', { tool_name: 'Write', tool_input: { file_path: '.pantheon/memory-bank/../secrets.txt' }, agent_type: 'mnemosyne' }, 'block'],
-  ['mnemosyne Write without file_path', { tool_name: 'Write', tool_input: {}, agent_type: 'mnemosyne' }, 'block'],
-  ['mnemosyne Bash (no rule; tools list omits Bash)', { tool_name: 'Bash', tool_input: { command: 'ls' }, agent_type: 'mnemosyne' }, 'allow'],
 
-  // apollo / gaia: read-only.
+  // apollo: read-only.
   ['apollo Write', { tool_name: 'Write', tool_input: { file_path: 'notes.md' }, agent_type: 'apollo' }, 'block'],
   ['apollo Edit', { tool_name: 'Edit', tool_input: { file_path: 'notes.md' }, agent_type: 'apollo' }, 'block'],
   ['apollo MultiEdit', { tool_name: 'MultiEdit', tool_input: { file_path: 'notes.md' }, agent_type: 'apollo' }, 'block'],
   ['apollo Bash', { tool_name: 'Bash', tool_input: { command: 'ls' }, agent_type: 'apollo' }, 'block'],
   ['apollo Read', { tool_name: 'Read', tool_input: { file_path: 'src/cli.mjs' }, agent_type: 'apollo' }, 'allow'],
-  ['gaia Write', { tool_name: 'Write', tool_input: { file_path: 'raster.tif' }, agent_type: 'gaia' }, 'block'],
-  ['gaia Bash', { tool_name: 'Bash', tool_input: { command: 'gdalinfo x.tif' }, agent_type: 'gaia' }, 'block'],
-  ['gaia Read', { tool_name: 'Read', tool_input: { file_path: 'scene.tif' }, agent_type: 'gaia' }, 'allow'],
 
   // iris: git/gh only on the shell.
   ['iris Bash git status', { tool_name: 'Bash', tool_input: { command: 'git status' }, agent_type: 'iris' }, 'allow'],
@@ -729,14 +686,13 @@ const SELF_TEST_GUIDE = [
   '  1. Temporarily change the hook command in .claude/settings.json to',
   '     `node .claude/hooks/pantheon-guard.mjs --log` (append-only to stderr;',
   '     the guard still decides normally).',
-  '  2. Trigger one Write from an agent, e.g. ask mnemosyne to touch a file',
-  '     outside .pantheon/.',
+  '  2. Trigger one Write from an agent, e.g. ask aphrodite to write a file.',
   '  3. Look for `agent_type` in the logged payload.',
   '',
   'If `agent_type` is present: the per-agent rule fires (instrumented).',
   'If it is absent: the guard allows every call and prints',
   `  ${MISSING_AGENT_WARNING}`,
-  'In that case the status of mnemosyne/iris/apollo/gaia is',
+  'In that case the status of iris/apollo is',
   'PROSE ONLY, and PORTABILITY.md must be read that way.',
   '',
 ].join('\n');

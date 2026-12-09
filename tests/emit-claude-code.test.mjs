@@ -35,7 +35,7 @@ function readGenerated(relPath, from = real()) {
 test('emits one agent file per agent with a closed tools CSV', () => {
   const { files } = real();
   const agentPaths = [...files.keys()].filter((relPath) => relPath.startsWith('.claude/agents/'));
-  assert.equal(agentPaths.length, 14);
+  assert.equal(agentPaths.length, 8);
   assert.deepEqual(
     agentPaths.map((relPath) => path.basename(relPath, '.md')).sort(),
     [...AGENT_IDS].sort(),
@@ -109,11 +109,11 @@ test('every agent keeps its body, minus the table rewrites', () => {
 
 test('skills are copied verbatim, references included', () => {
   const { files, report } = real();
-  assert.equal(report.skills.length, 25);
+  assert.equal(report.skills.length, 26);
 
   const skillFiles = [...files.keys()].filter((relPath) => relPath.startsWith('.claude/skills/'));
   const skillDocs = skillFiles.filter((relPath) => relPath.endsWith('/SKILL.md'));
-  assert.equal(skillDocs.length, 25);
+  assert.equal(skillDocs.length, 26);
 
   const tdd = '.claude/skills/tdd-with-agents/SKILL.md';
   assert.equal(
